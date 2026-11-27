@@ -1,0 +1,62 @@
+<%- include('../partials/head', { titulo: 'Catálogo' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Catálogo de servicios</h1>
+    <p class="muted">Cuántas horas toma cada trabajo y qué repuestos lleva. Hora de trabajo: <b><%= h.dinero(tarifa) %></b><% if (user.rol === 'admin') { %> · <a href="/config">cambiar</a><% } %></p>
+  </div>
+</div>
+
+<div class="chips">
+  <a class="chip <%= !filtroTipo ? 'activo' : '' %>" href="/catalogo">Todos</a>
+  <% h.tipos().forEach(t => { %>
+    <a class="chip <%= filtroTipo === t.key ? 'activo' : '' %>" href="/catalogo?tipo=<%= t.key %>"><%= t.nombre %></a>
+  <% }) %>
+</div>
+
+<% h.CATEGORIAS.forEach(cat => { const grupo = items.filter(i => i.categoria === cat.key); if (!grupo.length) return; %>
+  <section class="card">
+    <h2><%= cat.label %></h2>
+    <div class="lista-simple">
+      <% grupo.forEach(s => { %>
+        <a class="item <%= s.activo ? '' : 'inactivo' %>" href="/catalogo/<%= s.id %>">
+          <div>
+            <b><%= s.nombre %></b>
+            <div class="muted small">
+              <%= s.tipo_equipo ? h.tipoLabel(s.tipo_equipo) : 'Cualquier equipo' %>
+              <% if (s.n_items) { %> · <%= s.n_items %> repuesto<%= s.n_items === 1 ? '' : 's' %> incluido<%= s.n_items === 1 ? '' : 's' %><% } %>
+              <%= s.activo ? '' : ' · inactivo' %>
+            </div>
+          </div>
+          <div class="t-der">
+            <b><%= s.horas !== null ? h.horas(s.horas) : 'Valor fijo' %></b>
+            <div class="muted small"><%= s.estimado !== null ? h.dinero(s.estimado) : '' %></div>
+          </div>
+        </a>
+      <% }) %>
+    </div>
+  </section>
+<% }) %>
+
+<section class="card">
+  <h2>Nuevo servicio</h2>
+  <form method="post" action="/catalogo" class="form">
+    <div class="grid-2">
+      <label>Nombre<input name="nombre" required placeholder="Ej: Cambio de embrague"></label>
+      <label>Categoría
+        <select name="categoria"><% h.CATEGORIAS.forEach(c => { %><option value="<%= c.key %>" <%= c.key === 'reparacion' ? 'selected' : '' %>><%= c.label %></option><% }) %></select>
+      </label>
+      <label>Tipo de equipo
+        <select name="tipo_equipo">
+          <option value="">Cualquier equipo</option>
+          <% h.tipos().forEach(t => { %><option value="<%= t.key %>" <%= filtroTipo === t.key ? 'selected' : '' %>><%= t.nombre %></option><% }) %>
+        </select>
+      </label>
+      <div class="grid-2 compacto">
+        <label>Horas<input type="number" name="horas" min="0" step="0.25" inputmode="decimal" placeholder="1.5"></label>
+        <label>o valor fijo<input type="number" name="precio" min="0" step="any" inputmode="numeric"></label>
+      </div>
+    </div>
+    <button class="btn btn-accent" type="submit">Crear y agregar repuestos</button>
+  </form>
+</section>
+<%- include('../partials/foot') %>

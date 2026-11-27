@@ -1,0 +1,56 @@
+<%- include('partials/head', { titulo: 'Ajustes' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Ajustes del taller</h1>
+    <p class="muted">Tarifa de mano de obra y tipos de equipo que atiende <%= h.nombreTaller() %>.</p>
+  </div>
+</div>
+
+<section class="card">
+  <h2>Valor de la hora de trabajo</h2>
+  <form method="post" action="/config/tarifa" class="form fila-form">
+    <label>Tarifa general por hora
+      <input type="number" name="tarifa_hora" value="<%= tarifa %>" min="0" step="any" inputmode="numeric" required>
+    </label>
+    <button class="btn btn-accent" type="submit">Guardar</button>
+  </form>
+  <p class="muted small">Cada servicio del catálogo tiene sus horas: el precio sale de horas × tarifa. Si un tipo de equipo tiene su propia tarifa (por ejemplo, autos), se usa esa. Las órdenes guardan la tarifa del momento, así que cambiarla no altera órdenes anteriores.</p>
+</section>
+
+<section class="card">
+  <div class="card-h"><h2>Tipos de equipo</h2></div>
+  <form method="post" action="/config/tipos" class="form fila-form">
+    <label>Nuevo tipo<input name="nombre" placeholder="Ej: Cuatrimoto, Planta eléctrica, Scooter…" required></label>
+    <button class="btn" type="submit">Agregar tipo</button>
+  </form>
+
+  <div class="tipos-lista">
+    <% tipos.forEach(t => { %>
+      <details class="tipo-bloque <%= t.activo ? '' : 'inactivo' %>" id="tipo-<%= t.key %>">
+        <summary>
+          <b><%= t.nombre %></b>
+          <span class="muted small">
+            <%= t.tarifa_hora !== null ? h.dinero(t.tarifa_hora) + ' / h' : 'tarifa general' %> ·
+            <%= (t.checklist || []).length %> puntos de checklist<%= t.activo ? '' : ' · inactivo' %>
+          </span>
+        </summary>
+        <form method="post" action="/config/tipos/<%= t.key %>" class="form">
+          <div class="grid-2">
+            <label>Nombre<input name="nombre" value="<%= t.nombre %>" required></label>
+            <label>Tarifa por hora propia <span class="muted small">(vacío = general)</span>
+              <input type="number" name="tarifa_hora" value="<%= t.tarifa_hora ?? '' %>" min="0" step="any" inputmode="numeric">
+            </label>
+          </div>
+          <label>Checklist de entrada y salida <span class="muted small">(un punto por línea)</span>
+            <textarea name="checklist" rows="<%= Math.max(5, (t.checklist || []).length + 1) %>"><%= (t.checklist || []).map(i => i.l).join('\n') %></textarea>
+          </label>
+          <div class="fila-entre">
+            <label class="check"><input type="checkbox" name="activo" value="1" <%= t.activo ? 'checked' : '' %>> Activo</label>
+            <button class="btn btn-accent" type="submit">Guardar</button>
+          </div>
+        </form>
+      </details>
+    <% }) %>
+  </div>
+</section>
+<%- include('partials/foot') %>

@@ -1,0 +1,122 @@
+// Catálogo de servicios, usuarios, perfil y estado de la conexión al stock
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const db = require('../db');
+const stock = require('../stock');
+const { requireAdmin } = require('../auth');
+const config = require('../config');
+const h = require('../helpers');
+
+const router = express.Router();
+const txt = (v) => {
+  const s = String(v ?? '').trim();
+  return s === '' ? null : s;
+};
+const num = (v) => {
+  const n = Number(String(v ?? '').replace(/[^\d.-]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+};
+const ROLES = ['admin', 'mecanico', 'vendedor'];
+
+/* ---------- Perfil propio ---------- */
+
+router.get('/perfil', (req, res) => res.render('perfil', { error: null }));
+
+router.post('/perfil', async (req, res) => {
+  const u = await db.one('SELECT * FROM usuarios WHERE id = $1', [req.session.user.id]);
+  const { actual, nueva, nueva2 } = req.body;
+  let error = null;
+  if (!(await bcrypt.compare(String(actual || ''), u.password_hash))) error = 'La contraseña actual no es correcta.';
+  else if (String(nueva || '').length < 8) error = 'La nueva contraseña debe tener al menos 8 caracteres.';
+  else if (nueva !== nueva2) error = 'Las contraseñas nuevas no coinciden.';
+  if (error) return res.status(400).render('perfil', { error });
+  await db.query('UPDATE usuarios SET password_hash = $2 WHERE id = $1', [u.id, await bcrypt.hash(nueva, 10)]);
+  req.flash('ok', 'Contraseña actualizada.');
+  res.redirect('/perfil');
+});
+
+/* ---------- Usuarios (solo admin) ---------- */
+
+router.get('/usuarios', requireAdmin, async (req, res) => {
+  const usuarios = await db.many('SELECT id, nombre, email, rol, activo, creado_en FROM usuarios ORDER BY activo DESC, nombre');
+  res.render('usuarios', { usuarios });
+});
+
+router.post('/usuarios', requireAdmin, async (req, res) => {
+  const b = req.body;
+  const email = String(b.email || '').toLowerCase().trim();
+  if (!txt(b.nombre) || !email || String(b.password || '').length < 8) {
+    req.flash('error', 'Nombre, correo y una contraseña de al menos 8 caracteres son obligatorios.');
+    return res.redirect('/usuarios');
+  }
+  try {
+    await db.query('INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ($1,$2,$3,$4)',
+      [txt(b.nombre), email, await bcrypt.hash(b.password, 10), ROLES.includes(b.rol) ? b.rol : 'mecanico']);
+    req.flash('ok', 'Usuario creado.');
+  } catch (e) {
+    req.flash('error', e.code === '23505' ? 'Ya existe un usuario con ese correo.' : 'No se pudo crear el usuario.');
+  }
+  res.redirect('/usuarios');
+});
+
+router.post('/usuarios/:id', requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10) || 0;
+  const b = req.body;
+  if (id === req.session.user.id && (b.activo !== '1' || b.rol !== 'admin')) {
+    req.flash('error', 'No puedes quitarte el rol de administrador ni desactivarte a ti mismo.');
+    return res.redirect('/usuarios');
+  }
+  await db.query('UPDATE usuarios SET rol = $2, activo = $3 WHERE id = $1',
+    [id, ROLES.includes(b.rol) ? b.rol : 'mecanico', b.activo === '1']);
+  if (String(b.password || '').length >= 8) {
+    await db.query('UPDATE usuarios SET password_hash = $2 WHERE id = $1', [id, await bcrypt.hash(b.password, 10)]);
+  }
+  req.flash('ok', 'Usuario actualizado.');
+  res.redirect('/usuarios');
+});
+
+/* ---------- Ajustes: tarifa por hora y tipos de equipo ---------- */
+
+router.get('/config', requireAdmin, async (req, res) => {
+  res.render('config', { tarifa: await config.tarifaGeneral(), tipos: await config.cargarTipos() });
+});
+
+router.post('/config/tarifa', requireAdmin, async (req, res) => {
+  await config.guardarAjuste('tarifa_hora', num(req.body.tarifa_hora));
+  req.flash('ok', 'Tarifa por hora actualizada. Aplica a lo que se agregue de ahora en adelante.');
+  res.redirect('/config');
+});
+
+router.post('/config/tipos', requireAdmin, async (req, res) => {
+  const nombre = txt(req.body.nombre);
+  if (!nombre) return res.redirect('/config');
+  let key = nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'tipo';
+  while (h.tipo(key)) key += '_';
+  await db.query(
+    'INSERT INTO tipos_equipo (key, nombre, checklist, orden) VALUES ($1,$2,$3,(SELECT COALESCE(max(orden),0)+1 FROM tipos_equipo))',
+    [key, nombre, JSON.stringify(config.checklistDesdeTexto('Estado físico general\nFuncionamiento'))]);
+  await config.cargarTipos();
+  req.flash('ok', `Tipo "${nombre}" creado. Ajusta su checklist abajo.`);
+  res.redirect(`/config#tipo-${key}`);
+});
+
+router.post('/config/tipos/:key', requireAdmin, async (req, res) => {
+  const t = h.tipo(req.params.key);
+  if (!t) return res.redirect('/config');
+  const b = req.body;
+  const tarifa = txt(b.tarifa_hora) === null ? null : num(b.tarifa_hora);
+  const checklist = config.checklistDesdeTexto(b.checklist, t.checklist || []);
+  await db.query('UPDATE tipos_equipo SET nombre = COALESCE($2, nombre), tarifa_hora = $3, checklist = $4, activo = $5 WHERE key = $1',
+    [t.key, txt(b.nombre), tarifa, JSON.stringify(checklist), b.activo === '1']);
+  await config.cargarTipos();
+  req.flash('ok', `Tipo "${txt(b.nombre) || t.nombre}" actualizado.`);
+  res.redirect(`/config#tipo-${t.key}`);
+});
+
+/* ---------- Estado de la conexión al stock ---------- */
+
+router.get('/config/stock', requireAdmin, async (req, res) => {
+  res.render('config-stock', { info: await stock.diagnostico() });
+});
+
+module.exports = router;

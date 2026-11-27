@@ -1,0 +1,24 @@
+<%- include('../partials/head', { titulo: 'Clientes' }) %>
+<div class="encabezado">
+  <h1>Clientes</h1>
+  <div class="fila">
+    <form class="buscar" action="/clientes" method="get"><input type="search" name="q" value="<%= q %>" placeholder="Nombre, teléfono, documento…"></form>
+    <a class="btn" href="/clientes/nuevo">+ Cliente</a>
+  </div>
+</div>
+<% if (!clientes.length) { %>
+  <div class="vacio-sm"><p class="muted"><%= q ? 'No se encontraron clientes.' : 'Aún no hay clientes. Se crean solos al registrar una orden.' %></p></div>
+<% } else { %>
+  <div class="lista-simple card">
+    <% clientes.forEach(c => { %>
+      <a class="item" href="/clientes/<%= c.id %>">
+        <div>
+          <b><%= c.nombre %></b>
+          <div class="muted small"><%= [c.telefono, c.documento].filter(Boolean).join(' · ') %></div>
+        </div>
+        <div class="muted small t-der"><%= c.n_equipos %> equipo<%= c.n_equipos === 1 ? '' : 's' %> · <%= c.n_ordenes %> orden<%= c.n_ordenes === 1 ? '' : 'es' %><% if (c.ultima) { %><br>Última: <%= h.fecha(c.ultima) %><% } %></div>
+      </a>
+    <% }) %>
+  </div>
+<% } %>
+<%- include('../partials/foot') %>

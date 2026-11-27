@@ -1,0 +1,155 @@
+// Utilidades compartidas por rutas y vistas
+
+const MONEDA = process.env.MONEDA || 'COP';
+const LOCALE = process.env.LOCALE || 'es-CO';
+const ZONA = process.env.ZONA_HORARIA || 'America/Bogota';
+
+const fmtMoneda = new Intl.NumberFormat(LOCALE, {
+  style: 'currency', currency: MONEDA,
+  maximumFractionDigits: MONEDA === 'COP' ? 0 : 2,
+  minimumFractionDigits: MONEDA === 'COP' ? 0 : 2,
+});
+
+function dinero(n) {
+  return fmtMoneda.format(Number(n) || 0);
+}
+
+function cantidad(n) {
+  const v = Number(n) || 0;
+  return Number.isInteger(v) ? String(v) : v.toLocaleString(LOCALE, { maximumFractionDigits: 2 });
+}
+
+function fecha(d, conHora = false) {
+  if (!d) return '';
+  const date = d instanceof Date ? d : new Date(d);
+  const opts = { timeZone: ZONA, day: '2-digit', month: 'short', year: 'numeric' };
+  if (conHora) Object.assign(opts, { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleString(LOCALE, opts);
+}
+
+// Fecha solo-día (columnas DATE llegan como Date a medianoche local del servidor)
+function dia(d) {
+  if (!d) return '';
+  const date = d instanceof Date ? d : new Date(d);
+  return date.toLocaleDateString(LOCALE, { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function isoDia(d) {
+  if (!d) return '';
+  const date = d instanceof Date ? d : new Date(d);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}
+
+function numeroOrden(id) {
+  return 'OS-' + String(id).padStart(4, '0');
+}
+
+// Flujo de estados de una orden, en orden
+const ESTADOS = [
+  { key: 'recibido', label: 'Recibido', color: 'gris' },
+  { key: 'diagnostico', label: 'En diagnóstico', color: 'azul' },
+  { key: 'esperando_aprobacion', label: 'Esperando aprobación', color: 'ambar' },
+  { key: 'esperando_repuestos', label: 'Esperando repuestos', color: 'ambar' },
+  { key: 'en_reparacion', label: 'En reparación', color: 'azul' },
+  { key: 'listo', label: 'Listo para entregar', color: 'verde' },
+  { key: 'entregado', label: 'Entregado', color: 'oscuro' },
+  { key: 'cancelado', label: 'Cancelado', color: 'rojo' },
+];
+const ESTADO = Object.fromEntries(ESTADOS.map((e) => [e.key, e]));
+const ESTADOS_ACTIVOS = ['recibido', 'diagnostico', 'esperando_aprobacion', 'esperando_repuestos', 'en_reparacion', 'listo'];
+
+function estadoLabel(k) {
+  return (ESTADO[k] && ESTADO[k].label) || k;
+}
+
+// Tipos de equipo: vienen de la tabla tipos_equipo y se guardan en memoria (ver config.js)
+let TIPOS = [];
+function setTipos(lista) { TIPOS = lista; }
+function tipos(soloActivos = true) { return soloActivos ? TIPOS.filter((t) => t.activo) : TIPOS; }
+function tipo(k) { return TIPOS.find((t) => t.key === k) || null; }
+function tipoLabel(k) {
+  const t = tipo(k);
+  return t ? t.nombre : (k || '');
+}
+// Lista [[clave, etiqueta], ...] del checklist de un tipo
+function checklistDe(k) {
+  const t = tipo(k) || tipo('otro');
+  return t ? (t.checklist || []).map((i) => [i.k, i.l]) : [];
+}
+
+const CATEGORIAS = [
+  { key: 'diagnostico', label: 'Diagnóstico' },
+  { key: 'preventivo', label: 'Mantenimiento preventivo' },
+  { key: 'reparacion', label: 'Reparación' },
+  { key: 'adicional', label: 'Adicional' },
+];
+function categoriaLabel(k) {
+  const c = CATEGORIAS.find((x) => x.key === k);
+  return c ? c.label : k;
+}
+
+const ETAPAS_FOTO = [
+  { key: 'ingreso', label: 'Ingreso' },
+  { key: 'diagnostico', label: 'Diagnóstico' },
+  { key: 'proceso', label: 'Proceso' },
+  { key: 'entrega', label: 'Entrega' },
+];
+function etapaLabel(k) {
+  const e = ETAPAS_FOTO.find((x) => x.key === k);
+  return e ? e.label : k;
+}
+
+function horas(n) {
+  if (n === null || n === undefined) return '';
+  const v = Number(n);
+  return (Number.isInteger(v) ? v : v.toLocaleString(LOCALE, { maximumFractionDigits: 2 })) + ' h';
+}
+
+const CHECK_VALORES = [
+  { key: 'ok', label: 'Bien' },
+  { key: 'obs', label: 'Revisar' },
+  { key: 'mal', label: 'Mal' },
+  { key: 'na', label: 'N/A' },
+];
+function checkLabel(v) {
+  const x = CHECK_VALORES.find((c) => c.key === v);
+  return x ? x.label : '';
+}
+
+function equipoNombre(e) {
+  if (!e) return '';
+  const partes = [e.marca, e.modelo, e.anio].filter(Boolean).join(' ');
+  const placa = e.placa ? ` · ${String(e.placa).toUpperCase()}` : '';
+  return `${tipoLabel(e.tipo || e.equipo_tipo)}${partes ? ' ' + partes : ''}${placa}`;
+}
+
+// Normaliza un teléfono para wa.me (solo dígitos, con indicativo)
+function telefonoWhatsApp(tel) {
+  if (!tel) return null;
+  let d = String(tel).replace(/\D/g, '');
+  if (!d) return null;
+  const cc = (process.env.INDICATIVO_PAIS || '57').replace(/\D/g, '');
+  if (d.length === 10 && !d.startsWith(cc)) d = cc + d;
+  return d;
+}
+
+function waLink(tel, texto) {
+  const n = telefonoWhatsApp(tel);
+  const t = encodeURIComponent(texto || '');
+  return n ? `https://wa.me/${n}?text=${t}` : `https://wa.me/?text=${t}`;
+}
+
+function nombreTaller() {
+  return process.env.TALLER_NOMBRE || 'Aviante';
+}
+
+module.exports = {
+  dinero, cantidad, fecha, dia, isoDia, numeroOrden,
+  ESTADOS, ESTADO, ESTADOS_ACTIVOS, estadoLabel,
+  setTipos, tipos, tipo, tipoLabel, checklistDe, CHECK_VALORES, checkLabel,
+  CATEGORIAS, categoriaLabel, ETAPAS_FOTO, etapaLabel, horas,
+  equipoNombre, telefonoWhatsApp, waLink, nombreTaller,
+};

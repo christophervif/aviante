@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title><%= o.numero %> · <%= h.nombreTaller() %></title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="publico">
+<main class="main main-angosto">
+  <div class="marca marca-grande"><span class="marca-dot"></span><%= h.nombreTaller() %></div>
+
+  <section class="card">
+    <div class="muted small">Orden <%= o.numero %> · <%= h.fecha(o.fecha_ingreso) %></div>
+    <h1 class="pub-equipo"><%= h.equipoNombre(o.equipo) %></h1>
+    <div class="muted"><%= o.cliente_nombre %><%= o.kilometraje ? ' · ' + o.kilometraje.toLocaleString('es-CO') + ' km' : '' %></div>
+    <div class="pub-estado"><%- include('partials/estado', { estado: o.estado }) %></div>
+
+    <% if (o.estado !== 'cancelado') { // Pasos principales; las esperas solo aparecen si la orden está en una de ellas
+       const claves = ['recibido', 'diagnostico', 'en_reparacion', 'listo', 'entregado'];
+       if (o.estado.startsWith('esperando_')) claves.splice(2, 0, o.estado);
+       const flujo = claves.map(k => h.ESTADO[k]); const idx = flujo.findIndex(e => e.key === o.estado); %>
+      <ol class="pasos">
+        <% flujo.forEach((e, i) => { %>
+          <li class="<%= i < idx ? 'hecho' : i === idx ? 'actual' : '' %>"><%= e.label %></li>
+        <% }) %>
+      </ol>
+    <% } %>
+    <% if (o.fecha_estimada && !['entregado','cancelado'].includes(o.estado)) { %>
+      <p>Entrega estimada: <b><%= h.dia(o.fecha_estimada) %></b></p>
+    <% } %>
+  </section>
+
+  <section class="card">
+    <h2>Servicio solicitado</h2>
+    <p><%= o.problema %></p>
+    <% if (o.diagnostico) { %><h2>Diagnóstico</h2><p><%= o.diagnostico %></p><% } %>
+  </section>
+
+  <% if (mostrarPrecios && (o.servicios.length || o.repuestos.length)) { %>
+    <section class="card">
+      <h2>Detalle</h2>
+      <div class="lineas">
+        <% o.servicios.forEach(s => { %><div class="linea"><div class="linea-desc"><%= s.descripcion %><% if (s.horas) { %> <span class="muted">· <%= h.horas(s.horas) %></span><% } %></div><div class="linea-valor"><%= h.dinero(s.cantidad * s.precio_unit) %></div></div><% }) %>
+        <% o.repuestos.forEach(r => { %><div class="linea"><div class="linea-desc"><%= r.nombre %> <span class="muted">× <%= h.cantidad(r.cantidad) %></span></div><div class="linea-valor"><%= h.dinero(r.cantidad * r.precio_unit) %></div></div><% }) %>
+      </div>
+      <div class="totales">
+        <% if (o.totales.descuento) { %><div class="fila-entre"><span>Descuento</span><span>− <%= h.dinero(o.totales.descuento) %></span></div><% } %>
+        <div class="fila-entre total"><span>Total</span><span><%= h.dinero(o.totales.total) %></span></div>
+        <% if (o.totales.anticipo) { %>
+          <div class="fila-entre"><span>Abonado</span><span>− <%= h.dinero(o.totales.anticipo) %></span></div>
+          <div class="fila-entre saldo"><span>Saldo</span><span><%= h.dinero(o.totales.saldo) %></span></div>
+        <% } %>
+      </div>
+    </section>
+  <% } %>
+
+  <% if (o.fotos.length) { %>
+    <section class="card">
+      <h2>Fotos</h2>
+      <div class="fotos-publicas">
+        <% o.fotos.forEach(f => { %>
+          <figure class="foto-pub">
+            <%- include('partials/foto', { f, src: '/t/' + o.token + '/fotos/' + f.id }) %>
+            <figcaption>
+              <span class="tag"><%= h.etapaLabel(f.etapa) %></span> <%= f.descripcion || '' %>
+              <% if (f.anotaciones.some(m => m.texto)) { %>
+                <ol class="comentarios-marcas">
+                  <% f.anotaciones.forEach((m, i) => { if (!m.texto) return; %><li value="<%= i + 1 %>"><%= m.texto %></li><% }) %>
+                </ol>
+              <% } %>
+            </figcaption>
+          </figure>
+        <% }) %>
+      </div>
+    </section>
+  <% } %>
+
+  <% if (o.notas.length) { %>
+    <section class="card">
+      <h2>Avances</h2>
+      <ol class="timeline">
+        <% o.notas.forEach(n => { %>
+          <li class="tl-<%= n.tipo %>"><div class="tl-meta"><%= h.fecha(n.creado_en, true) %></div><div class="tl-texto"><%= n.texto %></div></li>
+        <% }) %>
+      </ol>
+    </section>
+  <% } %>
+  <% if (process.env.TALLER_DATOS) { %><p class="muted small t-centro"><%= process.env.TALLER_DATOS %></p><% } %>
+</main>
+</body>
+</html>

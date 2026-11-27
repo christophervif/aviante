@@ -1,0 +1,53 @@
+<%- include('../partials/head', { titulo: c.nombre }) %>
+<div class="encabezado">
+  <div>
+    <h1><%= c.nombre %></h1>
+    <div class="muted">
+      <% if (c.telefono) { %><a href="tel:<%= c.telefono %>"><%= c.telefono %></a> · <a target="_blank" rel="noopener" href="<%= h.waLink(c.telefono, '') %>">WhatsApp</a><% } %>
+      <% if (c.documento) { %> · Doc. <%= c.documento %><% } %>
+      <% if (c.email) { %> · <%= c.email %><% } %>
+    </div>
+    <% if (c.direccion) { %><div class="muted small"><%= c.direccion %></div><% } %>
+  </div>
+  <div class="fila">
+    <a class="btn" href="/clientes/<%= c.id %>/editar">Editar</a>
+    <a class="btn btn-accent" href="/ordenes/nueva?cliente_id=<%= c.id %>">+ Nueva orden</a>
+  </div>
+</div>
+<% if (c.notas) { %><div class="card nota-cliente"><%= c.notas %></div><% } %>
+
+<div class="dos-col">
+  <section class="card">
+    <div class="card-h"><h2>Historial de servicios</h2><span class="muted"><%= ordenes.length %></span></div>
+    <% if (!ordenes.length) { %><p class="muted">Sin órdenes todavía.</p><% } %>
+    <div class="lista-simple">
+      <% ordenes.forEach(o => { %>
+        <a class="item" href="/ordenes/<%= o.id %>">
+          <div>
+            <b><%= h.numeroOrden(o.id) %></b> · <%= h.tipoLabel(o.equipo_tipo) %> <%= [o.equipo_marca, o.equipo_modelo].filter(Boolean).join(' ') %><% if (o.equipo_placa) { %> <span class="placa"><%= o.equipo_placa %></span><% } %>
+            <div class="muted small recorte"><%= o.problema %></div>
+          </div>
+          <div class="t-der"><%- include('../partials/estado', { estado: o.estado }) %><div class="muted small"><%= h.fecha(o.fecha_ingreso) %></div></div>
+        </a>
+      <% }) %>
+    </div>
+  </section>
+
+  <aside class="col-lateral">
+    <section class="card">
+      <div class="card-h"><h2>Equipos</h2><a class="link" href="/clientes/<%= c.id %>/equipos/nuevo">+ Agregar</a></div>
+      <% if (!equipos.length) { %><p class="muted">Sin equipos registrados.</p><% } %>
+      <div class="lista-simple">
+        <% equipos.forEach(e => { %>
+          <a class="item" href="/equipos/<%= e.id %>">
+            <div><span class="tag tag-<%= e.tipo %>"><%= h.tipoLabel(e.tipo) %></span> <b><%= [e.marca, e.modelo, e.anio].filter(Boolean).join(' ') || 'Sin marca' %></b><% if (e.placa) { %> <span class="placa"><%= e.placa %></span><% } %>
+              <div class="muted small"><%= [e.serial && 'S/N ' + e.serial, e.color].filter(Boolean).join(' · ') %></div>
+            </div>
+            <div class="muted small"><%= e.n_ordenes %> serv.</div>
+          </a>
+        <% }) %>
+      </div>
+    </section>
+  </aside>
+</div>
+<%- include('../partials/foot') %>
