@@ -10,6 +10,14 @@ const { migrate } = require('./migrate');
 const auth = require('./auth');
 const h = require('./helpers');
 
+// Versión de los archivos estáticos: cambia cuando cambian, así el navegador no usa una copia vieja
+const crypto = require('crypto');
+const fs = require('fs');
+const VERSION_ESTATICOS = crypto.createHash('sha1')
+  .update(['styles.css', 'app.js', 'anotar.js', 'icono.svg']
+    .map((f) => fs.readFileSync(path.join(__dirname, 'public', f), 'utf8')).join(''))
+  .digest('hex').slice(0, 10);
+
 const app = express();
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
@@ -40,6 +48,7 @@ app.use(session({
 
 app.use((req, res, next) => {
   res.locals.h = h;
+  res.locals.v = VERSION_ESTATICOS;
   res.locals.user = req.session.user || null;
   res.locals.ruta = req.path;
   res.locals.flash = req.session.flash || null;

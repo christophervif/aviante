@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0F3D5C">
   <title><%= typeof titulo !== 'undefined' && titulo ? titulo + ' · ' : '' %><%= h.nombreTaller() %> · Servicios</title>
-  <link rel="icon" href="/static/icono.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="icon" href="/static/icono.svg?v=<%= v %>" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css?v=<%= v %>">
 </head>
 <body>
 <% if (user) { %>
