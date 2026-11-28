@@ -6,7 +6,30 @@
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0F3D5C">
   <%- include('partials/iconos') %>
-  <title><%= o.numero %> · <%= h.nombreTaller() %></title>
+<%
+  // Vista previa del enlace (WhatsApp, etc.): sin datos personales, solo el número de orden y el estado
+  const porAprobar = o.estado === 'esperando_aprobacion' && !o.aprobado_en && !o.rechazado_en;
+  const ogTitulo = porAprobar ? `Tu presupuesto está listo · ${o.numero}`
+    : o.estado === 'listo' ? `Tu equipo está listo para recoger · ${o.numero}`
+    : o.estado === 'entregado' ? `Servicio entregado · ${o.numero}`
+    : `${o.numero} · ${h.estadoLabel(o.estado)}`;
+  const ogDesc = porAprobar ? 'Revisa el diagnóstico y aprueba el presupuesto desde aquí.'
+    : o.estado === 'entregado' ? 'Revisa el detalle, las fotos y el informe técnico de tu servicio.'
+    : 'Revisa el estado, el detalle y las fotos de tu servicio.';
+%>
+  <title><%= ogTitulo %> · <%= h.nombreTaller() %></title>
+  <meta name="description" content="<%= ogDesc %>">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="<%= h.nombreTaller() %> e-Motor Center">
+  <meta property="og:title" content="<%= ogTitulo %>">
+  <meta property="og:description" content="<%= ogDesc %>">
+  <meta property="og:url" content="<%= base %>/t/<%= o.token %>">
+  <meta property="og:image" content="<%= base %>/static/og-aviante.jpg?v=<%= v %>">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="<%= h.nombreTaller() %> e-Motor Center · Seguimiento de tu servicio">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/static/styles.css?v=<%= v %>">
 </head>
 <body class="publico">

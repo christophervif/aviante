@@ -14,7 +14,8 @@ router.get('/t/:token', async (req, res) => {
   const inf = await db.one('SELECT publico FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
   o.informePublico = !!(inf && inf.publico);
   res.set('X-Robots-Tag', 'noindex');
-  res.render('publico', { o, mostrarPrecios: process.env.PUBLICO_MOSTRAR_PRECIOS !== 'false' });
+  const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  res.render('publico', { o, base, mostrarPrecios: process.env.PUBLICO_MOSTRAR_PRECIOS !== 'false' });
 });
 
 // El cliente aprueba o no el presupuesto desde su enlace
