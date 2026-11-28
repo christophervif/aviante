@@ -66,8 +66,18 @@ router.post('/usuarios/:id', requireAdmin, async (req, res) => {
     req.flash('error', 'No puedes quitarte el rol de administrador ni desactivarte a ti mismo.');
     return res.redirect('/usuarios');
   }
-  await db.query('UPDATE usuarios SET rol = $2, activo = $3 WHERE id = $1',
-    [id, ROLES.includes(b.rol) ? b.rol : 'mecanico', b.activo === '1']);
+  const email = String(b.email || '').toLowerCase().trim();
+  try {
+    await db.query('UPDATE usuarios SET rol = $2, activo = $3, nombre = COALESCE($4, nombre), email = COALESCE($5, email) WHERE id = $1',
+      [id, ROLES.includes(b.rol) ? b.rol : 'mecanico', b.activo === '1', txt(b.nombre), email || null]);
+  } catch (e) {
+    req.flash('error', e.code === '23505' ? 'Ya existe otro usuario con ese correo.' : 'No se pudo actualizar el usuario.');
+    return res.redirect('/usuarios');
+  }
+  if (id === req.session.user.id) {
+    req.session.user.nombre = txt(b.nombre) || req.session.user.nombre;
+    req.session.user.email = email || req.session.user.email;
+  }
   if (String(b.password || '').length >= 8) {
     await db.query('UPDATE usuarios SET password_hash = $2 WHERE id = $1', [id, await bcrypt.hash(b.password, 10)]);
   }
@@ -78,7 +88,13 @@ router.post('/usuarios/:id', requireAdmin, async (req, res) => {
 /* ---------- Ajustes: tarifa por hora y tipos de equipo ---------- */
 
 router.get('/config', requireAdmin, async (req, res) => {
-  res.render('config', { tarifa: await config.tarifaGeneral(), tipos: await config.cargarTipos() });
+  const M = require('../motores');
+  const meses = {};
+  for (const p of h.PERFILES) meses[p.key] = await M.mesesRecordatorio(p.key);
+  res.render('config', {
+    tarifa: await config.tarifaGeneral(), tipos: await config.cargarTipos(), meses,
+    acreditable: (await config.ajuste('diagnostico_acreditable', 'true')) === 'true',
+  });
 });
 
 router.post('/config/tarifa', requireAdmin, async (req, res) => {

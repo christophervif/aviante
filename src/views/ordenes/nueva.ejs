@@ -25,6 +25,9 @@
           <label>Teléfono / WhatsApp<input name="cliente_telefono" type="tel" inputmode="tel"></label>
           <label>Documento<input name="cliente_documento"></label>
           <label>Correo<input name="cliente_email" type="email"></label>
+          <label>Tipo de cliente
+            <select name="cliente_perfil"><% h.PERFILES.forEach(p => { %><option value="<%= p.key %>"><%= p.label %></option><% }) %></select>
+          </label>
         </div>
       </div>
     </div>
@@ -61,9 +64,27 @@
     </div>
   </section>
 
-  <!-- 3. Ingreso -->
+  <!-- 3. Motor -->
+  <section class="card" id="seccion-motor" data-tipos="ebike,motor">
+    <h2><span class="paso">3</span> Motor</h2>
+    <label>Motor
+      <select name="motor_id" id="motor_id">
+        <% motoresCliente.forEach(m => { %><option value="<%= m.id %>" <%= motorId === m.id ? 'selected' : '' %>><%= m.marca %> <%= m.modelo || '' %> · S/N <%= m.serial %></option><% }) %>
+        <option value="nuevo" <%= !motoresCliente.length ? 'selected' : '' %>>+ Registrar motor</option>
+        <option value="ninguno">No registrar motor ahora</option>
+      </select>
+    </label>
+    <div id="motor-nuevo" class="sub-form">
+      <label>Número de serie<input name="motor_serial" id="motor_serial" class="mono" autocapitalize="characters" autocomplete="off" placeholder="Como aparece en la placa del motor"></label>
+      <div id="motor-encontrado" class="flash flash-aviso" hidden></div>
+      <%- include('../partials/motor-select', { marcas, marcaId: null, modeloId: null, prefijo: 'motor_' }) %>
+      <p class="muted small">La foto de identificación del motor se toma después de crear la orden.</p>
+    </div>
+  </section>
+
+  <!-- 4. Ingreso -->
   <section class="card">
-    <h2><span class="paso">3</span> Ingreso</h2>
+    <h2><span class="paso">4</span> Ingreso</h2>
     <label>¿Qué trae / qué servicio pide? *<textarea name="problema" rows="3" required placeholder="Ej: mantenimiento general, frenos suenan, motor no arranca…"></textarea></label>
     <label>Diagnóstico inicial <span class="muted small">(se cobra por horas)</span>
       <select name="diagnostico_id" id="diagnostico_id">
@@ -91,7 +112,7 @@
 
   <!-- 4. Checklist de entrada -->
   <section class="card">
-    <h2><span class="paso">4</span> Estado en que llega <span class="muted small">(opcional)</span></h2>
+    <h2><span class="paso">5</span> Estado en que llega <span class="muted small">(opcional)</span></h2>
     <% h.tipos().forEach(t => { %>
       <div class="checklist-tipo" data-tipo="<%= t.key %>" hidden>
         <%- include('../partials/checklist', { tipo: t.key, valores: {}, nombre: 'chk[' + t.key + ']' }) %>

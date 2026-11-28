@@ -17,6 +17,22 @@
   <p class="muted small">Cada servicio del catálogo tiene sus horas: el precio sale de horas × tarifa. Si un tipo de equipo tiene su propia tarifa (por ejemplo, autos), se usa esa. Las órdenes guardan la tarifa del momento, así que cambiarla no altera órdenes anteriores.</p>
 </section>
 
+<section class="card" id="recordatorios">
+  <h2>Recordatorios y diagnóstico</h2>
+  <form method="post" action="/config/recordatorios" class="form">
+    <div class="grid-3">
+      <% h.PERFILES.forEach(p => { %>
+        <label>Cliente <%= p.label.toLowerCase() %>: cada
+          <span class="fila"><input type="number" name="meses_<%= p.key %>" value="<%= meses[p.key] %>" min="1" max="60" style="width:90px"> meses</span>
+        </label>
+      <% }) %>
+    </div>
+    <label class="check"><input type="checkbox" name="diagnostico_acreditable" value="1" <%= acreditable ? 'checked' : '' %>> Descontar el diagnóstico completo cuando el cliente aprueba el trabajo</label>
+    <div><button class="btn btn-accent" type="submit">Guardar</button></div>
+  </form>
+  <p class="muted small">Las marcas y modelos de motor, con su preventivo y overhaul, se configuran en <a href="/config/motores">Marcas y modelos de motor</a>.</p>
+</section>
+
 <section class="card">
   <div class="card-h"><h2>Tipos de equipo</h2></div>
   <form method="post" action="/config/tipos" class="form fila-form">

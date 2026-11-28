@@ -4,7 +4,7 @@
   const filas = [['SKU', 'Producto', 'Cantidad', 'Precio unitario', 'Subtotal']];
   o.repuestos.forEach(r => filas.push([r.sku || '', r.nombre, h.cantidad(r.cantidad), r.precio_unit, r.cantidad * r.precio_unit]));
   // Mano de obra por horas: cantidad = horas y precio = tarifa (así se registra igual en ventas)
-  const mo = (s) => s.horas ? { cant: s.horas, precio: s.tarifa_hora, unidad: 'h' } : { cant: s.cantidad, precio: s.precio_unit, unidad: '' };
+  const mo = (s) => s.tarifa_hora !== null && s.horas ? { cant: s.horas, precio: s.tarifa_hora, unidad: 'h' } : { cant: s.cantidad, precio: s.precio_unit, unidad: '' };
   o.servicios.forEach(s => { const m = mo(s); filas.push([skuManoObra, 'Mano de obra: ' + s.descripcion, h.cantidad(m.cant), m.precio, s.cantidad * s.precio_unit]); });
   const tsv = filas.map(f => f.join('\t')).join('\n');
   const soloSkus = o.repuestos.filter(r => r.sku).map(r => `${r.sku}\t${h.cantidad(r.cantidad)}`).join('\n');

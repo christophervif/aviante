@@ -14,8 +14,25 @@ function requireAdmin(req, res, next) {
   res.status(403).render('error', { titulo: 'Sin permiso', mensaje: 'Solo un administrador puede ver esta sección.' });
 }
 
-// Crea el primer administrador si la tabla de usuarios está vacía
+// Crea el primer administrador si la tabla de usuarios está vacía.
+// Con ADMIN_RESET=true, crea o restablece el usuario ADMIN_EMAIL con ADMIN_PASSWORD (para recuperar el acceso).
 async function asegurarAdmin() {
+  if (process.env.ADMIN_RESET === 'true') {
+    const email = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+    const pass = process.env.ADMIN_PASSWORD || '';
+    if (!email || pass.length < 8) {
+      console.warn('ADMIN_RESET: faltan ADMIN_EMAIL o ADMIN_PASSWORD (mínimo 8 caracteres). No se cambió nada.');
+    } else {
+      const hash = await bcrypt.hash(pass, 10);
+      const r = await db.query(
+        `UPDATE usuarios SET password_hash = $2, rol = 'admin', activo = TRUE WHERE lower(email) = $1`, [email, hash]);
+      if (!r.rowCount) {
+        await db.query(`INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES ($1,$2,$3,'admin')`,
+          [process.env.ADMIN_NOMBRE || 'Administrador', email, hash]);
+      }
+      console.log(`ADMIN_RESET: acceso restablecido para ${email}. Quita la variable ADMIN_RESET.`);
+    }
+  }
   const r = await db.one('SELECT count(*)::int AS n FROM usuarios');
   if (r.n > 0) return;
   const email = (process.env.ADMIN_EMAIL || 'admin@taller.local').toLowerCase().trim();

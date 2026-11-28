@@ -1,8 +1,10 @@
 <%- include('../partials/head', { titulo: o.numero }) %>
 <%
   const equipoTxt = h.equipoNombre(o.equipo);
-  const msgWa = `Hola ${o.cliente_nombre.split(' ')[0]}, te escribimos de ${h.nombreTaller()}. Tu ${equipoTxt} (orden ${o.numero}) está: ${h.estadoLabel(o.estado)}.` +
-    (o.totales.total ? ` Total: ${h.dinero(o.totales.total)}.` : '') + ` Puedes ver el detalle aquí: ${enlace}`;
+  const msgWa = o.estado === 'esperando_aprobacion' && !o.aprobado_en
+    ? `Hola ${o.cliente_nombre.split(' ')[0]}, te escribimos de ${h.nombreTaller()}. Ya tenemos el diagnóstico de tu ${equipoTxt} (orden ${o.numero}). Presupuesto: ${h.dinero(o.totales.total)}. Puedes revisarlo y aprobarlo aquí: ${enlace}`
+    : `Hola ${o.cliente_nombre.split(' ')[0]}, te escribimos de ${h.nombreTaller()}. Tu ${equipoTxt} (orden ${o.numero}) está: ${h.estadoLabel(o.estado)}.` +
+      (o.totales.total ? ` Total: ${h.dinero(o.totales.total)}.` : '') + ` Puedes ver el detalle aquí: ${enlace}`;
   const tieneLineas = o.repuestos.length || o.servicios.length;
 %>
 
@@ -61,33 +63,72 @@
     <!-- Mano de obra -->
     <section class="card" id="servicios">
       <div class="card-h">
-        <h2>Mano de obra</h2>
+        <h2>Trabajos y mano de obra</h2>
         <span class="muted"><%= o.horasTotal ? h.horas(o.horasTotal) + ' · ' : '' %><%= h.dinero(o.totales.servicios) %></span>
       </div>
+      <% if (o.pasosTotal) { %>
+        <div class="avance-pasos"><div class="avance-barra"><span style="width: <%= Math.round(o.pasosHechos / o.pasosTotal * 100) %>%"></span></div><span class="small muted" id="avance-texto"><%= o.pasosHechos %> de <%= o.pasosTotal %> pasos hechos</span></div>
+      <% } %>
+
+      <% if (sugeridos.length) { %>
+        <div class="sugeridos">
+          <span class="small muted">Para <%= o.motor.marca %> <%= o.motor.modelo || '' %>:</span>
+          <% sugeridos.forEach(c => { %>
+            <form method="post" action="/ordenes/<%= o.id %>/servicios" class="inline">
+              <input type="hidden" name="catalogo_id" value="<%= c.id %>">
+              <button class="btn btn-sm btn-sugerido" type="submit">+ <%= c.nombre %> · <%= h.dinero(c.precio) %></button>
+            </form>
+          <% }) %>
+          <% if (!o.motor.overhaul_id) { %><span class="small muted">Overhaul: a cotizar</span><% } %>
+        </div>
+      <% } %>
+
       <% if (o.servicios.length) { %>
         <div class="lineas">
           <% o.servicios.forEach(s => { const nRep = o.repuestos.filter(r => r.orden_servicio_id === s.id).length; %>
+            <% if (s.es_credito) { %>
+              <div class="linea linea-credito">
+                <div class="linea-desc"><span class="tag tag-cat-diagnostico">Descuento</span><div><%= s.descripcion %></div></div>
+                <div></div>
+                <div class="linea-valor txt-verde"><%= h.dinero(s.cantidad * s.precio_unit) %></div>
+                <div></div>
+              </div>
+            <% return; } %>
             <div class="linea linea-mo">
               <div class="linea-desc">
                 <span class="tag tag-cat-<%= s.categoria %>"><%= h.categoriaLabel(s.categoria) %></span>
-                <div><%= s.descripcion %></div>
+                <div><b><%= s.descripcion %></b><% if (s.horas && s.tarifa_hora === null) { %> <span class="muted small">· <%= h.horas(s.horas) %> estimadas</span><% } %></div>
                 <% if (nRep) { %><div class="muted small">Incluye <%= nRep %> repuesto<%= nRep === 1 ? '' : 's' %></div><% } %>
               </div>
               <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>" class="rep-edit">
-                <% if (s.horas !== null) { %>
+                <% if (s.tarifa_hora !== null) { %>
                   <input type="number" name="horas" value="<%= s.horas %>" min="0" step="0.25" aria-label="Horas"><span class="muted">h ×</span>
                   <input type="number" name="tarifa_hora" value="<%= s.tarifa_hora %>" min="0" step="any" aria-label="Tarifa por hora">
                 <% } else { %>
-                  <input type="hidden" name="horas" value="">
-                  <span class="muted small">Valor fijo</span>
-                  <input type="number" name="precio_unit" value="<%= s.precio_unit %>" min="0" step="any" aria-label="Valor">
+                  <span class="muted small">Precio fijo</span>
+                  <input type="number" name="precio_unit" value="<%= s.precio_unit %>" min="0" step="any" aria-label="Precio">
                 <% } %>
                 <button class="btn btn-sm" type="submit" title="Guardar">✓</button>
               </form>
               <div class="linea-valor"><%= h.dinero(s.cantidad * s.precio_unit) %></div>
-              <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>/eliminar" data-confirmar="¿Quitar este servicio<%= nRep ? ' y sus ' + nRep + ' repuestos' : '' %>?">
+              <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>/eliminar" data-confirmar="¿Quitar «<%= s.descripcion %>»<%= nRep ? ' y sus ' + nRep + ' repuestos' : '' %>?">
                 <button class="btn-x" title="Quitar" aria-label="Quitar">×</button>
               </form>
+              <% if (s.pasos.length) { %>
+                <ul class="pasos-lista">
+                  <% s.pasos.forEach(p => { %>
+                    <li>
+                      <form method="post" action="/ordenes/<%= o.id %>/pasos/<%= p.id %>" class="form-paso">
+                        <button type="submit" class="paso-btn <%= p.hecho_en ? 'hecho' : '' %>" aria-pressed="<%= !!p.hecho_en %>">
+                          <span class="paso-check" aria-hidden="true"></span>
+                          <span class="paso-txt"><%= p.descripcion %><% if (p.horas) { %> <span class="muted small">· <%= h.horas(p.horas) %></span><% } %></span>
+                          <span class="paso-quien small muted"><%= p.hecho_en ? (p.hecho_por_nombre || '') + ' · ' + h.fecha(p.hecho_en, true) : '' %></span>
+                        </button>
+                      </form>
+                    </li>
+                  <% }) %>
+                </ul>
+              <% } %>
             </div>
           <% }) %>
         </div>
@@ -96,29 +137,35 @@
       <form method="post" action="/ordenes/<%= o.id %>/servicios" class="form form-linea">
         <label>Agregar del catálogo
           <select name="catalogo_id" required>
-            <option value="">Elige un servicio…</option>
-            <% h.CATEGORIAS.forEach(cat => { const grupo = catalogo.filter(c => c.categoria === cat.key); if (!grupo.length) return; %>
-              <optgroup label="<%= cat.label %>">
+            <option value="">Elige un paquete o trabajo…</option>
+            <% const paquetes = catalogo.filter(c => c.tipo === 'paquete'); const trabajos = catalogo.filter(c => c.tipo !== 'paquete'); %>
+            <% if (paquetes.length) { %>
+              <optgroup label="Paquetes">
+                <% paquetes.forEach(c => { %><option value="<%= c.id %>"><%= c.nombre %> · <%= c.precio !== null ? h.dinero(c.precio) : 'según trabajos' %> (<%= c.n_trabajos %> trabajos)</option><% }) %>
+              </optgroup>
+            <% } %>
+            <% h.CATEGORIAS.forEach(cat => { const grupo = trabajos.filter(c => c.categoria === cat.key); if (!grupo.length) return; %>
+              <optgroup label="Trabajos · <%= cat.label %>">
                 <% grupo.forEach(c => { %>
-                  <option value="<%= c.id %>"><%= c.nombre %> · <%= c.horas !== null ? h.horas(c.horas) + ' = ' + h.dinero(c.horas * tarifa) : h.dinero(c.precio) %><%= c.n_items ? ' + ' + c.n_items + ' rep.' : '' %></option>
+                  <option value="<%= c.id %>"><%= c.nombre %> · <%= c.precio !== null ? h.dinero(c.precio) : h.horas(c.horas) + ' = ' + h.dinero((c.horas || 0) * tarifa) %><%= c.n_items ? ' + ' + c.n_items + ' rep.' : '' %></option>
                 <% }) %>
               </optgroup>
             <% }) %>
           </select>
         </label>
-        <button class="btn" type="submit">Agregar servicio</button>
+        <button class="btn" type="submit">Agregar</button>
       </form>
 
       <details class="manual">
         <summary>Agregar un trabajo adicional que no está en el catálogo</summary>
         <form method="post" action="/ordenes/<%= o.id %>/servicios" class="form">
-          <label>Descripción *<input name="descripcion" required placeholder="Ej: Soldadura de soporte"></label>
+          <label>Descripción *<input name="descripcion" required placeholder="Ej: Cambio de cable del sensor de velocidad"></label>
           <div class="grid-3">
             <label>Tipo
               <select name="categoria"><% h.CATEGORIAS.forEach(c => { %><option value="<%= c.key %>" <%= c.key === 'adicional' ? 'selected' : '' %>><%= c.label %></option><% }) %></select>
             </label>
             <label>Horas <span class="muted small">(× <%= h.dinero(tarifa) %>)</span><input type="number" name="horas" min="0" step="0.25" inputmode="decimal"></label>
-            <label>o valor fijo<input type="number" name="precio_unit" min="0" step="any" inputmode="numeric"></label>
+            <label>o valor fijo<input type="number" name="precio_unit" min="0" step="any" inputmode="decimal"></label>
           </div>
           <button class="btn" type="submit">Agregar</button>
         </form>
@@ -221,6 +268,63 @@
   </div>
 
   <aside class="col-lateral">
+    <!-- Motor -->
+    <section class="card" id="motor">
+      <h2>Motor</h2>
+      <% if (o.motor) { %>
+        <div class="motor-ficha">
+          <% if (o.motor.tiene_foto) { %>
+            <a href="/motores/<%= o.motor.id %>/foto" target="_blank"><img class="motor-mini" src="/motores/<%= o.motor.id %>/foto" alt="Foto del motor"></a>
+          <% } %>
+          <div>
+            <a href="/motores/<%= o.motor.id %>"><b><%= o.motor.marca %> <%= o.motor.modelo || '' %></b></a>
+            <div class="mono small">S/N <%= o.motor.serial %></div>
+            <a class="small" href="/motores/<%= o.motor.id %>">Ver historial del motor →</a>
+          </div>
+        </div>
+        <% if (o.motor.modelo_nota) { %><div class="flash flash-aviso mt small"><%= o.motor.modelo_nota %></div><% } %>
+        <% if (!o.motor.tiene_foto) { %>
+          <div class="subir-foto-motor mt" data-url="/motores/<%= o.motor.id %>/foto">
+            <label class="btn btn-accent btn-archivo btn-block">📷 Foto de identificación del motor
+              <input type="file" accept="image/*" class="input-foto-motor">
+            </label>
+            <div class="estado-subida muted small"></div>
+          </div>
+        <% } %>
+      <% } else { %>
+        <form method="post" action="/ordenes/<%= o.id %>/motor" class="form" id="form-motor-orden">
+          <% if (motoresCliente.length) { %>
+            <label>Motores del cliente
+              <select name="motor_id">
+                <option value="">Registrar uno nuevo…</option>
+                <% motoresCliente.forEach(m => { %><option value="<%= m.id %>"><%= m.marca %> <%= m.modelo || '' %> · <%= m.serial %></option><% }) %>
+              </select>
+            </label>
+          <% } %>
+          <label>Número de serie<input name="motor_serial" class="mono" autocapitalize="characters" autocomplete="off"></label>
+          <%- include('../partials/motor-select', { marcas, marcaId: null, modeloId: null, prefijo: 'motor_' }) %>
+          <button class="btn" type="submit">Vincular motor</button>
+        </form>
+      <% } %>
+    </section>
+
+    <!-- Aprobación -->
+    <section class="card" id="aprobacion">
+      <h2>Presupuesto</h2>
+      <% if (o.aprobado_en) { %>
+        <div class="flash flash-ok">Aprobado el <%= h.fecha(o.aprobado_en, true) %> · <%= o.aprobado_via === 'cliente' ? 'por el cliente desde su enlace' : 'registrado por el taller' %></div>
+      <% } else if (o.rechazado_en) { %>
+        <div class="flash flash-error">No aprobado el <%= h.fecha(o.rechazado_en, true) %> · <%= o.aprobado_via === 'cliente' ? 'por el cliente desde su enlace' : 'registrado por el taller' %></div>
+      <% } else { %>
+        <p class="muted small">Pon la orden en <b>Esperando aprobación</b> y envía el enlace: el cliente puede aprobar desde ahí. También puedes registrarlo aquí.</p>
+      <% } %>
+      <form method="post" action="/ordenes/<%= o.id %>/aprobacion" class="fila">
+        <% if (!o.aprobado_en) { %><button class="btn btn-sm btn-accent" name="accion" value="aprobar">Cliente aprobó</button><% } %>
+        <% if (!o.rechazado_en) { %><button class="btn btn-sm" name="accion" value="rechazar">No aprobó</button><% } %>
+        <% if (o.aprobado_en || o.rechazado_en) { %><button class="btn btn-sm btn-ghost" name="accion" value="quitar">Quitar registro</button><% } %>
+      </form>
+    </section>
+
     <!-- Totales -->
     <section class="card totales">
       <div class="fila-entre"><span>Mano de obra</span><span><%= h.dinero(o.totales.servicios) %></span></div>

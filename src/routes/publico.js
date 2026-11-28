@@ -15,6 +15,20 @@ router.get('/t/:token', async (req, res) => {
   res.render('publico', { o, mostrarPrecios: process.env.PUBLICO_MOSTRAR_PRECIOS !== 'false' });
 });
 
+// El cliente aprueba o no el presupuesto desde su enlace
+router.post('/t/:token/aprobacion', express.urlencoded({ extended: false }), async (req, res) => {
+  const token = String(req.params.token || '');
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return res.status(404).end();
+  const o = await db.one('SELECT id, estado, aprobado_en, rechazado_en FROM ordenes WHERE token = $1', [token]);
+  if (!o) return res.status(404).end();
+  // Solo mientras el taller espera la respuesta y aún no hay una
+  if (o.estado === 'esperando_aprobacion' && !o.aprobado_en && !o.rechazado_en) {
+    if (req.body.accion === 'aprobar') await Ordenes.aprobar(o.id, 'cliente', null);
+    else if (req.body.accion === 'rechazar') await Ordenes.rechazar(o.id, 'cliente', null);
+  }
+  res.redirect(`/t/${token}#presupuesto`);
+});
+
 // Fotos visibles para el cliente
 router.get('/t/:token/fotos/:fid', async (req, res) => {
   const token = String(req.params.token || '');

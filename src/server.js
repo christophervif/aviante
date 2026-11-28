@@ -26,6 +26,7 @@ app.disable('x-powered-by');
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
+app.use((req, res, next) => { if (!req.body) req.body = {}; next(); }); // Express 5 deja body sin definir si no hay cuerpo
 app.use('/static', express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
 
 if (!process.env.SESSION_SECRET && process.env.NODE_ENV === 'production') {
@@ -72,6 +73,7 @@ app.use(auth.requireLogin);
 app.use(require('./routes/inicio'));
 app.use(require('./routes/ordenes'));
 app.use(require('./routes/clientes'));
+app.use(require('./routes/motores'));
 app.use(require('./routes/fotos'));
 app.use(require('./routes/catalogo'));
 app.use(require('./routes/admin'));

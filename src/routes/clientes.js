@@ -9,6 +9,7 @@ const txt = (v) => {
 const h = require('../helpers');
 const tipoValido = (t) => (h.tipo(t) ? t : 'otro');
 const placa = (v) => { const s = txt(v); return s ? s.toUpperCase().replace(/\s+/g, '') : null; };
+const perfil = (v) => (h.PERFILES.some((p) => p.key === v) ? v : 'normal');
 const anio = (v) => { const n = parseInt(v, 10); return n >= 1900 && n <= 2100 ? n : null; };
 
 /* ---------- Clientes ---------- */
@@ -38,9 +39,9 @@ router.post('/clientes', async (req, res) => {
     return res.redirect('/clientes/nuevo');
   }
   const c = await db.one(
-    `INSERT INTO clientes (nombre, telefono, email, documento, direccion, notas)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [txt(b.nombre), txt(b.telefono), txt(b.email), txt(b.documento), txt(b.direccion), txt(b.notas)]);
+    `INSERT INTO clientes (nombre, telefono, email, documento, direccion, notas, perfil)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [txt(b.nombre), txt(b.telefono), txt(b.email), txt(b.documento), txt(b.direccion), txt(b.notas), perfil(b.perfil)]);
   req.flash('ok', 'Cliente creado.');
   res.redirect(`/clientes/${c.id}`);
 });
@@ -49,13 +50,17 @@ router.get('/clientes/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const c = Number.isInteger(id) ? await db.one('SELECT * FROM clientes WHERE id = $1', [id]) : null;
   if (!c) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'Ese cliente no existe.' });
-  const [equipos, ordenes] = await Promise.all([
+  const [equipos, ordenes, motores] = await Promise.all([
     db.many(`SELECT e.*, (SELECT count(*)::int FROM ordenes o WHERE o.equipo_id = e.id) AS n_ordenes
              FROM equipos e WHERE e.cliente_id = $1 ORDER BY e.id DESC`, [id]),
     db.many(`SELECT o.id, o.estado, o.fecha_ingreso, o.problema, e.tipo AS equipo_tipo, e.marca AS equipo_marca, e.modelo AS equipo_modelo, e.placa AS equipo_placa
              FROM ordenes o JOIN equipos e ON e.id = o.equipo_id WHERE o.cliente_id = $1 ORDER BY o.id DESC`, [id]),
+    db.many(`SELECT mt.id, mt.serial, ma.nombre AS marca, mo.nombre AS modelo,
+               (SELECT max(o.fecha_entrega) FROM ordenes o WHERE o.motor_id = mt.id AND o.estado = 'entregado') AS ultimo
+             FROM motores mt JOIN motor_marcas ma ON ma.id = mt.marca_id LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id
+             WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [id]),
   ]);
-  res.render('clientes/detalle', { c, equipos, ordenes });
+  res.render('clientes/detalle', { c, equipos, ordenes, motores });
 });
 
 router.get('/clientes/:id/editar', async (req, res) => {
@@ -72,8 +77,8 @@ router.post('/clientes/:id', async (req, res) => {
     return res.redirect(`/clientes/${id}/editar`);
   }
   await db.query(
-    `UPDATE clientes SET nombre=$2, telefono=$3, email=$4, documento=$5, direccion=$6, notas=$7 WHERE id=$1`,
-    [id, txt(b.nombre), txt(b.telefono), txt(b.email), txt(b.documento), txt(b.direccion), txt(b.notas)]);
+    `UPDATE clientes SET nombre=$2, telefono=$3, email=$4, documento=$5, direccion=$6, notas=$7, perfil=$8 WHERE id=$1`,
+    [id, txt(b.nombre), txt(b.telefono), txt(b.email), txt(b.documento), txt(b.direccion), txt(b.notas), perfil(b.perfil)]);
   req.flash('ok', 'Cliente actualizado.');
   res.redirect(`/clientes/${id}`);
 });

@@ -107,6 +107,16 @@ function etapaLabel(k) {
   return e ? e.label : k;
 }
 
+const PERFILES = [
+  { key: 'normal', label: 'Normal' },
+  { key: 'competidor', label: 'Competidor' },
+  { key: 'profesor', label: 'Profesor / instructor' },
+];
+function perfilLabel(k) {
+  const p = PERFILES.find((x) => x.key === k);
+  return p ? p.label : 'Normal';
+}
+
 function horas(n) {
   if (n === null || n === undefined) return '';
   const v = Number(n);
@@ -157,6 +167,6 @@ module.exports = {
   dinero, cantidad, miles, fecha, dia, isoDia, numeroOrden,
   ESTADOS, ESTADO, ESTADOS_ACTIVOS, estadoLabel,
   setTipos, tipos, tipo, tipoLabel, checklistDe, CHECK_VALORES, checkLabel,
-  CATEGORIAS, categoriaLabel, ETAPAS_FOTO, etapaLabel, horas,
+  CATEGORIAS, categoriaLabel, PERFILES, perfilLabel, ETAPAS_FOTO, etapaLabel, horas,
   equipoNombre, telefonoWhatsApp, waLink, nombreTaller,
 };

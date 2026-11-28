@@ -25,7 +25,10 @@
   <div class="lista-catalogo">
     <% usuarios.forEach(u => { %>
       <form method="post" action="/usuarios/<%= u.id %>" class="form form-usuario <%= u.activo ? '' : 'inactivo' %>">
-        <div><b><%= u.nombre %></b><div class="muted small"><%= u.email %></div></div>
+        <div class="usuario-datos">
+          <input name="nombre" value="<%= u.nombre %>" aria-label="Nombre" required>
+          <input name="email" type="email" value="<%= u.email %>" aria-label="Correo" required>
+        </div>
         <select name="rol" aria-label="Rol">
           <% [['admin','Administrador'],['mecanico','Mecánico'],['vendedor','Vendedor']].forEach(([k,l]) => { %><option value="<%= k %>" <%= u.rol === k ? 'selected' : '' %>><%= l %></option><% }) %>
         </select>

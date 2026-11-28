@@ -1,7 +1,7 @@
 <%- include('../partials/head', { titulo: c.nombre }) %>
 <div class="encabezado">
   <div>
-    <h1><%= c.nombre %></h1>
+    <h1><%= c.nombre %> <span class="tag"><%= h.perfilLabel(c.perfil) %></span></h1>
     <div class="muted">
       <% if (c.telefono) { %><a href="tel:<%= c.telefono %>"><%= c.telefono %></a> · <a target="_blank" rel="noopener" href="<%= h.waLink(c.telefono, '') %>">WhatsApp</a><% } %>
       <% if (c.documento) { %> · Doc. <%= c.documento %><% } %>
@@ -34,6 +34,18 @@
   </section>
 
   <aside class="col-lateral">
+    <section class="card">
+      <div class="card-h"><h2>Motores</h2><a class="link" href="/motores/nuevo?cliente_id=<%= c.id %>">+ Registrar</a></div>
+      <% if (!motores.length) { %><p class="muted">Sin motores registrados.</p><% } %>
+      <div class="lista-simple">
+        <% motores.forEach(m => { %>
+          <a class="item" href="/motores/<%= m.id %>">
+            <div><b><%= m.marca %> <%= m.modelo || '' %></b><div class="mono small muted">S/N <%= m.serial %></div></div>
+            <div class="muted small t-der"><%= m.ultimo ? 'Último: ' + h.fecha(m.ultimo) : 'Sin servicios' %></div>
+          </a>
+        <% }) %>
+      </div>
+    </section>
     <section class="card">
       <div class="card-h"><h2>Equipos</h2><a class="link" href="/clientes/<%= c.id %>/equipos/nuevo">+ Agregar</a></div>
       <% if (!equipos.length) { %><p class="muted">Sin equipos registrados.</p><% } %>

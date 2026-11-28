@@ -1,11 +1,19 @@
 <%- include('../partials/head', { titulo: s.nombre }) %>
 <% const manoObra = s.horas !== null ? s.horas * tarifa : (s.precio || 0);
    const totalKit = items.reduce((t, i) => t + i.cantidad * (i.precio_ref || 0), 0); %>
-<a class="link" href="/catalogo">← Catálogo</a>
+<a class="link" href="/catalogo?ver=trabajos">← Trabajos</a>
 <div class="encabezado">
   <div>
-    <h1><%= s.nombre %></h1>
-    <div class="muted"><%= h.categoriaLabel(s.categoria) %> · <%= s.tipo_equipo ? h.tipoLabel(s.tipo_equipo) : 'Cualquier equipo' %></div>
+    <div class="eyebrow eyebrow-claro">Trabajo · <%= h.categoriaLabel(s.categoria) %></div>
+    <h1><%= s.nombre %><% if (!s.activo) { %> <span class="pill pill-gris">Oculto</span><% } %></h1>
+    <div class="muted"><%= s.tipo_equipo ? h.tipoLabel(s.tipo_equipo) : 'Cualquier equipo' %><% if (paquetes.length) { %> · forma parte de: <% paquetes.forEach((p, i) => { %><a href="/catalogo/<%= p.id %>"><%= p.nombre %></a><%= i < paquetes.length - 1 ? ', ' : '' %><% }) %><% } %></div>
+  </div>
+  <div class="fila">
+    <form method="post" action="/catalogo/<%= s.id %>/duplicar" class="inline"><button class="btn btn-sm" type="submit">Duplicar</button></form>
+    <form method="post" action="/catalogo/<%= s.id %>/visible" class="inline"><button class="btn btn-sm" type="submit"><%= s.activo ? 'Ocultar' : 'Mostrar' %></button></form>
+    <form method="post" action="/catalogo/<%= s.id %>/eliminar" class="inline" data-confirmar="¿Eliminar el trabajo «<%= s.nombre %>»?<%= paquetes.length ? ' Se quitará de ' + paquetes.length + ' paquete(s).' : '' %> Las órdenes que ya lo usaron no cambian.">
+      <button class="btn btn-sm btn-ghost txt-rojo" type="submit">Eliminar</button>
+    </form>
   </div>
 </div>
 
@@ -13,7 +21,7 @@
   <div class="col-principal">
     <section class="card" id="kit">
       <div class="card-h"><h2>Repuestos e insumos que lleva</h2><span class="muted"><%= items.length %></span></div>
-      <p class="muted small">Al agregar este servicio a una orden, estos repuestos se agregan solos con el precio actual del stock. Después se pueden ajustar en la orden.</p>
+      <p class="muted small">Al agregar este trabajo a una orden (solo o dentro de un paquete), estos repuestos se agregan solos con el precio actual del stock. Después se pueden ajustar en la orden.</p>
       <% if (items.length) { %>
         <div class="lineas">
           <% items.forEach(i => { %>

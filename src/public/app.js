@@ -175,6 +175,115 @@
     });
   });
 
+  /* ---------- Confirmación en botones ---------- */
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-confirmar-click]');
+    if (b && !window.confirm(b.getAttribute('data-confirmar-click'))) ev.preventDefault();
+  });
+
+  /* ---------- Marca → modelo de motor ---------- */
+  $$('.motor-select').forEach((box) => {
+    let marcas = [];
+    try { marcas = JSON.parse(box.dataset.marcas || '[]'); } catch { marcas = []; }
+    const selMarca = $('.sel-marca', box);
+    const selModelo = $('.sel-modelo', box);
+    const sug = $('.motor-sugerencia', box);
+    const pintarModelos = (actual) => {
+      const m = marcas.find((x) => String(x.id) === selMarca.value);
+      selModelo.innerHTML = m
+        ? '<option value="">Elige el modelo…</option>' + m.modelos.map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')
+        : '<option value="">Elige primero la marca</option>';
+      if (actual) selModelo.value = String(actual);
+      mostrarSug();
+    };
+    const mostrarSug = () => {
+      if (!sug) return;
+      const m = marcas.find((x) => String(x.id) === selMarca.value);
+      const mo = m && m.modelos.find((x) => String(x.id) === selModelo.value);
+      sug.innerHTML = mo
+        ? `Preventivo: <b>${esc(mo.preventivo || '—')}</b> · Overhaul: <b>${esc(mo.overhaul || 'a cotizar')}</b>${mo.nota ? '<br>' + esc(mo.nota) : ''}`
+        : '';
+    };
+    box.ponerMarcaModelo = (marcaId, modeloId) => { selMarca.value = String(marcaId || ''); pintarModelos(modeloId); };
+    selMarca.addEventListener('change', () => pintarModelos());
+    selModelo.addEventListener('change', mostrarSug);
+    pintarModelos(selModelo.dataset.actual);
+  });
+
+  /* ---------- Foto de identificación del motor ---------- */
+  $$('.subir-foto-motor').forEach((box) => {
+    const input = $('.input-foto-motor', box);
+    const info = $('.estado-subida', box);
+    input.addEventListener('change', async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      info.textContent = 'Subiendo foto…';
+      try {
+        const { blob, w, h } = await comprimir(f);
+        const r = await fetch(`${box.dataset.url}?ancho=${w}&alto=${h}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || 'Error ' + r.status);
+        window.location.reload();
+      } catch (e) {
+        info.textContent = e.message;
+        info.classList.add('txt-rojo');
+      }
+    });
+  });
+
+  /* ---------- Elegir cliente (cambio de propietario) ---------- */
+  $$('.elegir-cliente').forEach((form) => {
+    const input = $('.cliente-buscar', form);
+    const res = $('.cliente-resultados', form);
+    const hidden = $('.cliente-id', form);
+    const elegido = $('.cliente-elegido', form);
+    let lista = [];
+    input.addEventListener('input', debounce(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) { res.innerHTML = ''; return; }
+      const { clientes } = await getJSON('/api/clientes?q=' + encodeURIComponent(q));
+      lista = clientes;
+      res.innerHTML = clientes.length
+        ? clientes.map((c, i) => `<button type="button" class="res-item" data-i="${i}"><span><b>${esc(c.nombre)}</b><br><span class="muted small">${esc(c.telefono || '')}</span></span></button>`).join('')
+        : '<div class="res-vacio">No existe. Créalo primero en Clientes.</div>';
+    }, 250));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    res.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.res-item');
+      if (!b) return;
+      const c = lista[Number(b.dataset.i)];
+      hidden.value = c.id;
+      elegido.innerHTML = `Nuevo propietario: <b>${esc(c.nombre)}</b>`;
+      res.innerHTML = '';
+      input.value = '';
+    });
+  });
+
+  /* ---------- Pasos de trabajo (marcar como hecho) ---------- */
+  document.addEventListener('submit', async (ev) => {
+    const f = ev.target.closest('.form-paso');
+    if (!f) return;
+    ev.preventDefault();
+    const btn = $('.paso-btn', f);
+    btn.disabled = true;
+    try {
+      const r = await fetch(f.action, { method: 'POST', headers: { Accept: 'application/json' } });
+      const d = await r.json();
+      if (!d.ok) throw new Error();
+      btn.classList.toggle('hecho', d.hecho);
+      btn.setAttribute('aria-pressed', d.hecho);
+      $('.paso-quien', btn).textContent = d.hecho ? `${d.por} · ahora` : '';
+      const t = $('#avance-texto');
+      if (t) t.textContent = `${d.hechos} de ${d.total} pasos hechos`;
+      const barra = $('.avance-barra span');
+      if (barra) barra.style.width = Math.round(d.hechos / d.total * 100) + '%';
+    } catch {
+      f.submit();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   /* ---------- Formulario de nueva orden ---------- */
   const form = $('#form-nueva');
   if (form) {
@@ -219,6 +328,7 @@
         diagSel.value = (especifico || general || { value: '' }).value;
       }
       mostrarDiag();
+      if (typeof actualizarMotor === 'function') actualizarMotor();
     };
     const actualizarEquipo = () => {
       const usarExistente = !equipoExistente.hidden && equipoSel.value;
@@ -246,6 +356,7 @@
         const { equipos } = await getJSON(`/api/clientes/${c.id}/equipos`);
         ponerEquipos(equipos);
       } catch { ponerEquipos([]); }
+      window.__cargarMotores__(c.id);
     };
 
     $('#cambiar-cliente').addEventListener('click', () => {
@@ -253,6 +364,7 @@
       elegido.hidden = true;
       buscarBox.hidden = false;
       ponerEquipos([]);
+      ponerMotores([]);
       buscarInput.value = '';
       resultados.innerHTML = '';
       buscarInput.focus();
@@ -267,6 +379,7 @@
       if (buscarInput.value && !/^\+?\d[\d\s-]*$/.test(buscarInput.value)) n.value = buscarInput.value;
       n.focus();
       ponerEquipos([]);
+      ponerMotores([]);
     });
 
     let ultimos = [];
@@ -292,6 +405,46 @@
       if (b) elegirCliente(ultimos[Number(b.dataset.i)]);
     });
 
+    // Motor (e-bike / motor eléctrico)
+    const secMotor = $('#seccion-motor');
+    const motorSel = $('#motor_id');
+    const motorNuevo = $('#motor-nuevo');
+    const serial = $('#motor_serial');
+    const encontrado = $('#motor-encontrado');
+    const actualizarMotor = () => {
+      const tipos = (secMotor.dataset.tipos || '').split(',');
+      secMotor.hidden = !tipos.includes(tipoActual());
+      const usar = !secMotor.hidden;
+      motorSel.disabled = !usar;
+      motorNuevo.hidden = !usar || motorSel.value !== 'nuevo';
+      $$('input, select', motorNuevo).forEach((x) => { x.disabled = motorNuevo.hidden; });
+    };
+    const ponerMotores = (motores) => {
+      motorSel.innerHTML = motores.map((m) => `<option value="${m.id}">${esc(m.marca)} ${esc(m.modelo || '')} · S/N ${esc(m.serial)}</option>`).join('')
+        + '<option value="nuevo">+ Registrar motor</option><option value="ninguno">No registrar motor ahora</option>';
+      motorSel.value = motores.length ? String(motores[0].id) : 'nuevo';
+      actualizarMotor();
+    };
+    motorSel.addEventListener('change', actualizarMotor);
+    serial.addEventListener('input', debounce(async () => {
+      const v = serial.value.trim();
+      if (v.length < 4) { encontrado.hidden = true; return; }
+      try {
+        const { motor } = await getJSON('/api/motores?serial=' + encodeURIComponent(v));
+        if (!motor) { encontrado.hidden = true; return; }
+        const otro = motor.cliente_id && String(motor.cliente_id) !== clienteId.value;
+        encontrado.innerHTML = `Ese número de serie ya está registrado: <b>${esc(motor.marca)} ${esc(motor.modelo || '')}</b>`
+          + (motor.cliente_nombre ? ` a nombre de <b>${esc(motor.cliente_nombre)}</b>.` : '.')
+          + (otro ? ' Al crear la orden pasará a este cliente y se conserva su historial.' : ' Se usará el mismo motor.');
+        encontrado.hidden = false;
+        const ms = $('.motor-select', motorNuevo);
+        if (ms && ms.ponerMarcaModelo) ms.ponerMarcaModelo(motor.marca_id, motor.modelo_id);
+      } catch { encontrado.hidden = true; }
+    }, 400));
+    window.__cargarMotores__ = async (id) => {
+      try { ponerMotores((await getJSON(`/api/clientes/${id}/motores`)).motores); } catch { ponerMotores([]); }
+    };
+
     equipoSel.addEventListener('change', actualizarEquipo);
     $$('input[name="equipo_tipo"]', form).forEach((r) => r.addEventListener('change', actualizarChecklist));
 
@@ -304,5 +457,15 @@
     });
 
     actualizarEquipo();
+    actualizarMotor();
+  }
+
+  /* ---------- Vincular motor en una orden ---------- */
+  const fm = $('#form-motor-orden');
+  if (fm) {
+    const sel = $('select[name="motor_id"]', fm);
+    const campos = [$('input[name="motor_serial"]', fm).closest('label'), $('.motor-select', fm)];
+    const act = () => campos.forEach((c) => { c.hidden = !!(sel && sel.value); });
+    if (sel) { sel.addEventListener('change', act); act(); }
   }
 })();

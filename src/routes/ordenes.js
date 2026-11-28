@@ -5,6 +5,7 @@ const h = require('../helpers');
 const Ordenes = require('../ordenes');
 const stock = require('../stock');
 const config = require('../config');
+const M = require('../motores');
 
 const router = express.Router();
 
@@ -79,12 +80,20 @@ router.get('/ordenes/nueva', async (req, res) => {
     if (cliente) equipos = await db.many('SELECT * FROM equipos WHERE cliente_id = $1 ORDER BY id DESC', [cid]);
   }
   const diagnosticos = await db.many(
-    `SELECT * FROM catalogo_servicios WHERE activo AND categoria = 'diagnostico' ORDER BY tipo_equipo NULLS LAST, nombre`);
+    `SELECT s.* FROM catalogo_servicios s WHERE s.activo AND s.categoria = 'diagnostico'
+       AND (s.tipo = 'paquete' OR NOT EXISTS (SELECT 1 FROM paquete_trabajos pt WHERE pt.trabajo_id = s.id))
+     ORDER BY (s.tipo = 'paquete') DESC, s.tipo_equipo NULLS LAST, s.orden, s.nombre`);
+  const motoresCliente = cliente ? await db.many(`
+    SELECT mt.id, mt.serial, ma.nombre AS marca, mo.nombre AS modelo FROM motores mt
+    JOIN motor_marcas ma ON ma.id = mt.marca_id LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id
+    WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [cliente.id]) : [];
+  const motorId = parseInt(req.query.motor_id, 10) || null;
+  const marcas = await M.marcasConModelos();
   const tarifas = {};
   for (const t of h.tipos()) tarifas[t.key] = await config.tarifaPara(t.key);
   res.render('ordenes/nueva', {
     cliente, equipos, equipoId: parseInt(req.query.equipo_id, 10) || null,
-    mecanicos: await mecanicos(), diagnosticos, tarifas, error: null,
+    mecanicos: await mecanicos(), diagnosticos, tarifas, error: null, motoresCliente, motorId, marcas,
   });
 });
 
@@ -108,8 +117,9 @@ router.post('/ordenes', async (req, res) => {
       const nombre = txt(b.cliente_nombre);
       if (!nombre) throw new Error('Falta el nombre del cliente');
       clienteId = (await cx.query(
-        `INSERT INTO clientes (nombre, telefono, email, documento) VALUES ($1,$2,$3,$4) RETURNING id`,
-        [nombre, txt(b.cliente_telefono), txt(b.cliente_email), txt(b.cliente_documento)]
+        `INSERT INTO clientes (nombre, telefono, email, documento, perfil) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+        [nombre, txt(b.cliente_telefono), txt(b.cliente_email), txt(b.cliente_documento),
+          h.PERFILES.some((x) => x.key === b.cliente_perfil) ? b.cliente_perfil : 'normal']
       )).rows[0].id;
     }
 
@@ -132,16 +142,41 @@ router.post('/ordenes', async (req, res) => {
       )).rows[0].id;
     }
 
+    // Motor: uno ya registrado o uno nuevo identificado por su número de serie
+    let motorId = null;
+    let avisoMotor = null;
+    const motorElegido = parseInt(b.motor_id, 10);
+    if (Number.isInteger(motorElegido)) {
+      motorId = motorElegido;
+      const antes = (await cx.query('SELECT c.nombre FROM motores mt LEFT JOIN clientes c ON c.id = mt.cliente_id WHERE mt.id = $1', [motorId])).rows[0];
+      if (await M.asignarPropietario(motorId, clienteId, 'Traído al taller por este cliente', cx)) {
+        avisoMotor = `El motor pasó a nombre de este cliente${antes && antes.nombre ? ' (antes: ' + antes.nombre + ')' : ''}.`;
+      }
+      await cx.query('UPDATE motores SET equipo_id = $2 WHERE id = $1', [motorId, equipoId]);
+    } else if (txt(b.motor_serial) && parseInt(b.motor_marca_id, 10)) {
+      const r = await M.registrarOEncontrar({
+        marcaId: parseInt(b.motor_marca_id, 10), modeloId: parseInt(b.motor_modelo_id, 10) || null,
+        serial: b.motor_serial, clienteId, equipoId,
+      }, cx);
+      motorId = r.id;
+      if (r.transferido) avisoMotor = 'Ese número de serie ya estaba registrado a nombre de otro cliente: el motor pasó a este cliente y su historial se conserva.';
+      else if (!r.nuevo) avisoMotor = 'Ese número de serie ya estaba registrado: se usó el mismo motor con su historial.';
+    }
+
     const checklist = limpiarChecklist(tipo, b.chk && b.chk[tipo], b.chk_obs);
     const token = crypto.randomBytes(12).toString('base64url');
     const ordenId = (await cx.query(
       `INSERT INTO ordenes (token, cliente_id, equipo_id, mecanico_id, problema, checklist_entrada,
-                            fecha_estimada, anticipo, kilometraje, creado_por)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+                            fecha_estimada, anticipo, kilometraje, creado_por, motor_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [token, clienteId, equipoId, parseInt(b.mecanico_id, 10) || null, problema, checklist,
-        txt(b.fecha_estimada), num(b.anticipo), parseInt(String(b.kilometraje || '').replace(/\D/g, ''), 10) || null, userId]
+        txt(b.fecha_estimada), num(b.anticipo), parseInt(String(b.kilometraje || '').replace(/\D/g, ''), 10) || null, userId, motorId]
     )).rows[0].id;
     await Ordenes.nota(ordenId, userId, 'Orden creada · Recibido', { tipo: 'estado', visible: true, client: cx });
+    if (avisoMotor) {
+      await Ordenes.nota(ordenId, userId, avisoMotor, { tipo: 'sistema', client: cx });
+      req.flash('aviso', avisoMotor);
+    }
     return ordenId;
   });
 
@@ -163,15 +198,23 @@ router.get('/ordenes/:id', async (req, res) => {
   const o = await cargar(req, res);
   if (!o) return;
   const [catalogo, mecs, tarifa] = await Promise.all([
-    db.many(`SELECT s.*, (SELECT count(*)::int FROM catalogo_items i WHERE i.servicio_id = s.id) AS n_items
+    db.many(`SELECT s.*, (SELECT count(*)::int FROM catalogo_items i WHERE i.servicio_id = s.id) AS n_items,
+               (SELECT count(*)::int FROM paquete_trabajos pt WHERE pt.paquete_id = s.id) AS n_trabajos,
+               (SELECT sum(t.horas) FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id WHERE pt.paquete_id = s.id) AS horas_paquete
              FROM catalogo_servicios s WHERE s.activo AND (s.tipo_equipo IS NULL OR s.tipo_equipo = $1)
-             ORDER BY s.nombre`, [o.equipo_tipo]),
+             ORDER BY s.tipo DESC, s.orden, s.nombre`, [o.equipo_tipo]),
     mecanicos(),
     config.tarifaPara(o.equipo_tipo),
   ]);
   const base = `${req.protocol}://${req.get('host')}`;
   const enlace = `${process.env.APP_URL || base}/t/${o.token}`;
-  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo });
+  const sugeridos = o.motor ? catalogo.filter((c) => [o.motor.preventivo_id, o.motor.overhaul_id].includes(c.id)) : [];
+  const marcas = o.motor ? [] : await M.marcasConModelos();
+  const motoresCliente = o.motor ? [] : await db.many(`
+    SELECT mt.id, mt.serial, ma.nombre AS marca, mo.nombre AS modelo FROM motores mt
+    JOIN motor_marcas ma ON ma.id = mt.marca_id LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id
+    WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [o.cliente_id]);
+  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente });
 });
 
 router.post('/ordenes/:id/estado', async (req, res) => {
@@ -241,10 +284,13 @@ router.post('/ordenes/:id/servicios', async (req, res) => {
       tarifa = await config.tarifaPara(o.equipo_tipo);
       precio = hrs * tarifa;
     }
-    await db.query(
+    const linea = await db.one(
       `INSERT INTO orden_servicios (orden_id, descripcion, categoria, horas, tarifa_hora, cantidad, precio_unit)
-       VALUES ($1,$2,$3,$4,$5,1,$6)`,
+       VALUES ($1,$2,$3,$4,$5,1,$6) RETURNING id`,
       [o.id, descripcion, categoria, hrs || null, tarifa, precio]);
+    await db.query('INSERT INTO orden_pasos (orden_id, orden_servicio_id, descripcion, horas) VALUES ($1,$2,$3,$4)',
+      [o.id, linea.id, descripcion, hrs || null]);
+    await Ordenes.actualizarCreditoDiagnostico(o.id);
   }
   await Ordenes.tocar(o.id);
   await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
@@ -258,19 +304,23 @@ router.post('/ordenes/:id/servicios/:sid', async (req, res) => {
   const sid = parseInt(req.params.sid, 10) || 0;
   const linea = o.servicios.find((x) => x.id === sid);
   if (!linea) return res.redirect(`/ordenes/${o.id}#servicios`);
+  if (linea.es_credito) return res.redirect(`/ordenes/${o.id}#servicios`);
   const b = req.body;
-  const hrs = num(b.horas, null);
-  let tarifa = num(b.tarifa_hora, null);
+  let hrs = linea.horas;
+  let tarifa = null;
   let precio;
-  if (hrs) {
-    if (tarifa === null) tarifa = linea.tarifa_hora ?? await config.tarifaPara(o.equipo_tipo);
+  if (linea.tarifa_hora !== null) {
+    // Línea por horas: horas × tarifa
+    hrs = num(b.horas, linea.horas) || 0;
+    tarifa = num(b.tarifa_hora, linea.tarifa_hora);
     precio = hrs * tarifa;
   } else {
-    tarifa = null;
+    // Precio fijo (paquetes o trabajos con valor fijo)
     precio = num(b.precio_unit, linea.precio_unit);
   }
   await db.query('UPDATE orden_servicios SET horas = $3, tarifa_hora = $4, precio_unit = $5, cantidad = 1 WHERE id = $1 AND orden_id = $2',
-    [sid, o.id, hrs || null, tarifa, precio]);
+    [sid, o.id, hrs, tarifa, precio]);
+  await Ordenes.actualizarCreditoDiagnostico(o.id);
   await Ordenes.tocar(o.id);
   await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
   res.redirect(`/ordenes/${o.id}#servicios`);
@@ -279,7 +329,8 @@ router.post('/ordenes/:id/servicios/:sid', async (req, res) => {
 router.post('/ordenes/:id/servicios/:sid/eliminar', async (req, res) => {
   const o = await cargar(req, res);
   if (!o) return;
-  await db.query('DELETE FROM orden_servicios WHERE id = $1 AND orden_id = $2', [req.params.sid, o.id]);
+  await db.query('DELETE FROM orden_servicios WHERE id = $1 AND orden_id = $2 AND NOT es_credito', [req.params.sid, o.id]);
+  await Ordenes.actualizarCreditoDiagnostico(o.id);
   await Ordenes.tocar(o.id);
   await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
   res.redirect(`/ordenes/${o.id}#servicios`);
@@ -355,6 +406,66 @@ router.post('/ordenes/:id/repuestos/:rid/eliminar', async (req, res) => {
   await Ordenes.tocar(o.id);
   await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
   res.redirect(`/ordenes/${o.id}#repuestos`);
+});
+
+/* ---------- Pasos de trabajo ---------- */
+
+router.post('/ordenes/:id/pasos/:pid', async (req, res) => {
+  const ordenId = parseInt(req.params.id, 10) || 0;
+  const pid = parseInt(req.params.pid, 10) || 0;
+  const r = await db.one(
+    `UPDATE orden_pasos SET hecho_en = CASE WHEN hecho_en IS NULL THEN now() ELSE NULL END,
+       hecho_por = CASE WHEN hecho_en IS NULL THEN $3::int ELSE NULL END
+     WHERE id = $1 AND orden_id = $2 RETURNING hecho_en`, [pid, ordenId, req.session.user.id]);
+  if (r) await Ordenes.tocar(ordenId);
+  if (req.get('Accept') && req.get('Accept').includes('application/json')) {
+    const c = await db.one(`SELECT count(*)::int AS total, count(hecho_en)::int AS hechos FROM orden_pasos WHERE orden_id = $1`, [ordenId]);
+    return res.json({ ok: !!r, hecho: !!(r && r.hecho_en), por: req.session.user.nombre, ...c });
+  }
+  res.redirect(`/ordenes/${ordenId}#servicios`);
+});
+
+/* ---------- Aprobación del presupuesto ---------- */
+
+router.post('/ordenes/:id/aprobacion', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const a = req.body.accion;
+  if (a === 'aprobar') await Ordenes.aprobar(o.id, 'taller', req.session.user.id);
+  else if (a === 'rechazar') await Ordenes.rechazar(o.id, 'taller', req.session.user.id);
+  else if (a === 'quitar') await Ordenes.quitarAprobacion(o.id, req.session.user.id);
+  await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
+  res.redirect(`/ordenes/${o.id}#aprobacion`);
+});
+
+/* ---------- Motor de la orden ---------- */
+
+router.post('/ordenes/:id/motor', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const b = req.body;
+  let motorId = parseInt(b.motor_id, 10) || null;
+  let aviso = null;
+  if (!motorId && txt(b.motor_serial) && parseInt(b.motor_marca_id, 10)) {
+    const r = await M.registrarOEncontrar({
+      marcaId: parseInt(b.motor_marca_id, 10), modeloId: parseInt(b.motor_modelo_id, 10) || null,
+      serial: b.motor_serial, clienteId: o.cliente_id, equipoId: o.equipo_id,
+    });
+    motorId = r.id;
+    if (r.transferido) aviso = 'Ese número de serie ya estaba registrado a nombre de otro cliente: el motor pasó a este cliente y conserva su historial.';
+  } else if (motorId) {
+    if (await M.asignarPropietario(motorId, o.cliente_id, 'Traído al taller por este cliente')) aviso = 'El motor pasó a nombre de este cliente.';
+  }
+  if (!motorId) {
+    req.flash('error', 'Elige un motor del cliente o escribe marca y número de serie.');
+    return res.redirect(`/ordenes/${o.id}#motor`);
+  }
+  await db.query('UPDATE ordenes SET motor_id = $2, actualizado_en = now() WHERE id = $1', [o.id, motorId]);
+  if (aviso) {
+    await Ordenes.nota(o.id, req.session.user.id, aviso, { tipo: 'sistema' });
+    req.flash('aviso', aviso);
+  } else req.flash('ok', 'Motor vinculado a la orden.');
+  res.redirect(`/ordenes/${o.id}#motor`);
 });
 
 /* ---------- Notas ---------- */

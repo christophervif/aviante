@@ -46,11 +46,41 @@
     <% if (o.diagnostico) { %><h2>Diagnóstico</h2><p><%= o.diagnostico %></p><% } %>
   </section>
 
+  <% const esperando = o.estado === 'esperando_aprobacion' && !o.aprobado_en && !o.rechazado_en; %>
+  <% if (esperando || o.aprobado_en || o.rechazado_en) { %>
+    <section class="card <%= esperando ? 'card-aprobar' : '' %>" id="presupuesto">
+      <% if (esperando) { %>
+        <h2>Tu presupuesto está listo</h2>
+        <p>Revisa el detalle de abajo. Si estás de acuerdo, apruébalo y empezamos el trabajo.<% if (o.servicios.some(s => s.categoria === 'diagnostico' && !s.es_credito)) { %> Al aprobar, <b>se descuenta el valor del diagnóstico</b>.<% } %></p>
+        <div class="big-sm">Total al aprobar: <%= h.dinero(o.totales.total + o.servicios.filter(s => s.categoria === 'diagnostico' && !s.es_credito).reduce((t, s) => t - s.cantidad * s.precio_unit, 0) * (o.servicios.some(s => s.categoria !== 'diagnostico') ? 1 : 0)) %></div>
+        <form method="post" action="/t/<%= o.token %>/aprobacion" class="fila mt">
+          <button class="btn btn-accent" name="accion" value="aprobar" data-confirmar-click="¿Apruebas el presupuesto? Empezaremos el trabajo.">Aprobar presupuesto</button>
+          <button class="btn" name="accion" value="rechazar" data-confirmar-click="¿Seguro que no apruebas el presupuesto?">No aprobar</button>
+        </form>
+        <p class="muted small mt">¿Dudas? Escríbenos por WhatsApp antes de decidir.</p>
+      <% } else if (o.aprobado_en) { %>
+        <div class="flash flash-ok">Presupuesto aprobado · <%= h.fecha(o.aprobado_en, true) %>. ¡Gracias, empezamos el trabajo!</div>
+      <% } else { %>
+        <div class="flash flash-error">Presupuesto no aprobado (<%= h.fecha(o.rechazado_en, true) %>). Te contactaremos para coordinar.</div>
+      <% } %>
+    </section>
+  <% } %>
+
+  <% const pasosHechos = o.servicios.flatMap(s => s.pasos || []).filter(p => p.hecho_en); %>
+  <% if (pasosHechos.length) { %>
+    <section class="card">
+      <h2>Trabajos realizados</h2>
+      <ul class="hechos-lista">
+        <% pasosHechos.forEach(p => { %><li><span class="hecho-ok">✓</span> <%= p.descripcion %> <span class="muted small">· <%= h.fecha(p.hecho_en) %></span></li><% }) %>
+      </ul>
+    </section>
+  <% } %>
+
   <% if (mostrarPrecios && (o.servicios.length || o.repuestos.length)) { %>
     <section class="card">
       <h2>Detalle</h2>
       <div class="lineas">
-        <% o.servicios.forEach(s => { %><div class="linea"><div class="linea-desc"><%= s.descripcion %><% if (s.horas) { %> <span class="muted">· <%= h.horas(s.horas) %></span><% } %></div><div class="linea-valor"><%= h.dinero(s.cantidad * s.precio_unit) %></div></div><% }) %>
+        <% o.servicios.forEach(s => { %><div class="linea <%= s.es_credito ? 'linea-credito' : '' %>"><div class="linea-desc"><%= s.descripcion %><% if (s.tarifa_hora !== null && s.horas) { %> <span class="muted">· <%= h.horas(s.horas) %></span><% } %></div><div class="linea-valor"><%= h.dinero(s.cantidad * s.precio_unit) %></div></div><% }) %>
         <% o.repuestos.forEach(r => { %><div class="linea"><div class="linea-desc"><%= r.nombre %> <span class="muted">× <%= h.cantidad(r.cantidad) %></span></div><div class="linea-valor"><%= h.dinero(r.cantidad * r.precio_unit) %></div></div><% }) %>
       </div>
       <div class="totales">
