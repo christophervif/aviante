@@ -19,6 +19,31 @@ const SELECT_ORDEN = `
   LEFT JOIN usuarios m ON m.id = o.mecanico_id
   LEFT JOIN usuarios vr ON vr.id = o.ventas_registrado_por`;
 
+// Montos del presupuesto según lo que decida el cliente:
+// - siAprueba: todo, descontando el diagnóstico (si está activado y hay trabajo además del diagnóstico)
+// - siRechaza: el diagnóstico + los trabajos que ya se hicieron (todos sus pasos marcados) y sus repuestos
+function escenarios(o) {
+  const val = (x) => x.cantidad * x.precio_unit;
+  const lineas = o.servicios.filter((x) => !x.es_credito);
+  const diag = lineas.filter((x) => x.categoria === 'diagnostico').reduce((t, x) => t + val(x), 0);
+  const trabajos = lineas.filter((x) => x.categoria !== 'diagnostico');
+  const bruto = lineas.reduce((t, x) => t + val(x), 0) + o.repuestos.reduce((t, r) => t + val(r), 0) - (o.descuento || 0);
+  const descuentaDiag = o.diagAcreditable && diag > 0 && trabajos.length > 0;
+  const hechos = trabajos.filter((x) => (x.pasos || []).length && x.pasos.every((p) => p.hecho_en));
+  const idsHechos = new Set(hechos.map((x) => x.id));
+  const siRechaza = diag + hechos.reduce((t, x) => t + val(x), 0)
+    + o.repuestos.filter((r) => idsHechos.has(r.orden_servicio_id)).reduce((t, r) => t + val(r), 0);
+  return {
+    bruto: Math.max(0, bruto),
+    diag,
+    descuentaDiag,
+    hayTrabajo: trabajos.length > 0,
+    siAprueba: Math.max(0, bruto - (descuentaDiag ? diag : 0)),
+    siRechaza,
+    hechosAparte: hechos.map((x) => x.descripcion),
+  };
+}
+
 function calcularTotales(o, servicios, repuestos) {
   const subServicios = servicios.reduce((s, x) => s + x.cantidad * x.precio_unit, 0);
   const subRepuestos = repuestos.reduce((s, x) => s + x.cantidad * x.precio_unit, 0);
@@ -64,6 +89,8 @@ async function cargarDetalle(o) {
   o.numero = h.numeroOrden(o.id);
   o.equipo = { tipo: o.equipo_tipo, marca: o.equipo_marca, modelo: o.equipo_modelo, placa: o.equipo_placa, anio: o.equipo_anio };
   o.horasTotal = servicios.reduce((t, x) => t + (x.es_credito ? 0 : (x.horas || 0)), 0);
+  o.diagAcreditable = (await config.ajuste('diagnostico_acreditable', 'true')) === 'true';
+  o.escenarios = escenarios(o);
   return o;
 }
 
@@ -238,4 +265,4 @@ async function quitarAprobacion(ordenId, usuarioId) {
 
 module.exports = {
   agregarServicioCatalogo, actualizarCreditoDiagnostico, aprobar, rechazar, quitarAprobacion,
-  trabajosDe, repuestosDe, valorCatalogo, obtener, obtenerPorToken, nota, tocar, invalidarRegistroVentas, calcularTotales, SELECT_ORDEN };
+  trabajosDe, repuestosDe, valorCatalogo, escenarios, obtener, obtenerPorToken, nota, tocar, invalidarRegistroVentas, calcularTotales, SELECT_ORDEN };

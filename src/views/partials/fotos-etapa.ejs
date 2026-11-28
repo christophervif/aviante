@@ -1,0 +1,26 @@
+<%# params: fotos (de una etapa), token. Miniatura a la izquierda, descripción y comentarios a la derecha; clic = ver en grande %>
+<div class="fotos-etapa">
+  <% fotos.forEach(f => { const src = '/t/' + token + '/fotos/' + f.id; const conTexto = (f.anotaciones || []).filter(m => m.texto); %>
+    <div class="foto-fila">
+      <button type="button" class="foto-mini" aria-label="Ver foto en grande"
+              data-foto-grande data-src="<%= src %>" data-ancho="<%= f.ancho %>" data-alto="<%= f.alto %>"
+              data-marcas="<%= JSON.stringify((f.anotaciones || []).map(m => ({ cx: m.cx, cy: m.cy, rx: m.rx, ry: m.ry, texto: m.texto || '' }))) %>"
+              data-desc="<%= f.descripcion || '' %>" data-etapa="<%= h.etapaLabel(f.etapa) %>">
+        <%- include('foto', { f, src }) %>
+        <span class="foto-lupa" aria-hidden="true">⤢</span>
+      </button>
+      <div class="foto-texto">
+        <% if (f.descripcion) { %><div class="foto-desc"><%= f.descripcion %></div><% } %>
+        <% if (conTexto.length) { %>
+          <ol class="marcas-lista">
+            <% (f.anotaciones || []).forEach((m, i) => { if (!m.texto) return; %>
+              <li><span class="marca-n marca-n-sm"><%= i + 1 %></span><span><%= m.texto %></span></li>
+            <% }) %>
+          </ol>
+        <% } else if (!f.descripcion) { %>
+          <div class="muted small">Toca la foto para verla en grande.</div>
+        <% } %>
+      </div>
+    </div>
+  <% }) %>
+</div>

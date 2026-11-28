@@ -2,7 +2,11 @@
 <%
   const equipoTxt = h.equipoNombre(o.equipo);
   const msgWa = o.estado === 'esperando_aprobacion' && !o.aprobado_en
-    ? `Hola ${o.cliente_nombre.split(' ')[0]}, te escribimos de ${h.nombreTaller()}. Ya tenemos el diagnóstico de tu ${equipoTxt} (orden ${o.numero}). Presupuesto: ${h.dinero(o.totales.total)}. Puedes revisarlo y aprobarlo aquí: ${enlace}`
+    ? `Hola ${o.cliente_nombre.split(' ')[0]}, te escribimos de ${h.nombreTaller()}. Ya tenemos el diagnóstico de tu ${equipoTxt} (orden ${o.numero}). ` +
+      (o.escenarios.descuentaDiag
+        ? `Si apruebas el trabajo, el total es ${h.dinero(o.escenarios.siAprueba)} (ya descontamos el diagnóstico de ${h.dinero(o.escenarios.diag)}). `
+        : `Presupuesto: ${h.dinero(o.escenarios.bruto)}. `) +
+      `Puedes revisarlo y aprobarlo aquí: ${enlace}`
     : `Hola ${o.cliente_nombre.split(' ')[0]}, te escribimos de ${h.nombreTaller()}. Tu ${equipoTxt} (orden ${o.numero}) está: ${h.estadoLabel(o.estado)}.` +
       (o.totales.total ? ` Total: ${h.dinero(o.totales.total)}.` : '') + ` Puedes ver el detalle aquí: ${enlace}`;
   const tieneLineas = o.repuestos.length || o.servicios.length;
@@ -102,6 +106,9 @@
                 <% if (nRep) { %><div class="muted small">Incluye <%= nRep %> repuesto<%= nRep === 1 ? '' : 's' %></div><% } %>
               </div>
               <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>" class="rep-edit">
+                <select name="categoria" class="sel-cat" aria-label="Tipo de trabajo" title="Tipo (el diagnóstico se descuenta al aprobar)">
+                  <% h.CATEGORIAS.forEach(c => { %><option value="<%= c.key %>" <%= c.key === s.categoria ? 'selected' : '' %>><%= c.label %></option><% }) %>
+                </select>
                 <% if (s.tarifa_hora !== null) { %>
                   <input type="number" name="horas" value="<%= s.horas %>" min="0" step="0.25" aria-label="Horas"><span class="muted">h ×</span>
                   <input type="number" name="tarifa_hora" value="<%= s.tarifa_hora %>" min="0" step="any" aria-label="Tarifa por hora">
@@ -318,6 +325,13 @@
         <div class="flash flash-error">No aprobado el <%= h.fecha(o.rechazado_en, true) %> · <%= o.aprobado_via === 'cliente' ? 'por el cliente desde su enlace' : 'registrado por el taller' %></div>
       <% } else { %>
         <p class="muted small">Pon la orden en <b>Esperando aprobación</b> y envía el enlace: el cliente puede aprobar desde ahí. También puedes registrarlo aquí.</p>
+      <% } %>
+      <% const E = o.escenarios; if (E.hayTrabajo && !o.aprobado_en) { %>
+        <div class="escenarios escenarios-int">
+          <div class="escenario escenario-si"><div class="esc-titulo">Si aprueba</div><div class="esc-monto"><% if (E.descuentaDiag) { %><span class="tachado"><%= h.dinero(E.bruto) %></span> <% } %><b><%= h.dinero(E.siAprueba) %></b></div></div>
+          <div class="escenario escenario-no"><div class="esc-titulo">Si no aprueba</div><div class="esc-monto"><b><%= h.dinero(E.siRechaza) %></b></div><div class="esc-nota">Diagnóstico<%= E.hechosAparte.length ? ' + ya realizado' : '' %></div></div>
+        </div>
+        <% if (o.rechazado_en) { %><p class="small txt-rojo mt">Quita del presupuesto los trabajos que no se harán, para que el cobro y el resumen para ventas queden en <%= h.dinero(E.siRechaza) %>.</p><% } %>
       <% } %>
       <form method="post" action="/ordenes/<%= o.id %>/aprobacion" class="fila">
         <% if (!o.aprobado_en) { %><button class="btn btn-sm btn-accent" name="accion" value="aprobar">Cliente aprobó</button><% } %>

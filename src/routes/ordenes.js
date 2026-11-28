@@ -323,8 +323,9 @@ router.post('/ordenes/:id/servicios/:sid', async (req, res) => {
     // Precio fijo (paquetes o trabajos con valor fijo)
     precio = num(b.precio_unit, linea.precio_unit);
   }
-  await db.query('UPDATE orden_servicios SET horas = $3, tarifa_hora = $4, precio_unit = $5, cantidad = 1 WHERE id = $1 AND orden_id = $2',
-    [sid, o.id, hrs, tarifa, precio]);
+  const categoria = h.CATEGORIAS.some((c) => c.key === b.categoria) ? b.categoria : linea.categoria;
+  await db.query('UPDATE orden_servicios SET horas = $3, tarifa_hora = $4, precio_unit = $5, cantidad = 1, categoria = $6 WHERE id = $1 AND orden_id = $2',
+    [sid, o.id, hrs, tarifa, precio, categoria]);
   await Ordenes.actualizarCreditoDiagnostico(o.id);
   await Ordenes.tocar(o.id);
   await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
