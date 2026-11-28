@@ -55,7 +55,7 @@ en Railway a medida que crezca.
 
 ## Primeros pasos después de instalar
 
-1. **Ajustes**: pon el valor de la hora de trabajo y, si quieres, una tarifa distinta para autos u otro
+1. **Ajustes**: pon el valor de la hora de trabajo en soles y, si quieres, una tarifa distinta para autos u otro
    tipo. Revisa el checklist de cada tipo.
 2. **Catálogo**: ajusta las horas de cada servicio y entra a cada mantenimiento preventivo para agregarle
    los repuestos que lleva (aceite, filtros, bujías…), buscándolos en tu stock.

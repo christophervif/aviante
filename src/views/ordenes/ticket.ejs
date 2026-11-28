@@ -13,7 +13,7 @@
 </div>
 <div class="ticket">
   <div class="t-centro">
-    <div class="t-taller"><%= h.nombreTaller() %></div>
+    <div class="t-logo"><%- include('../partials/logo', { oscuro: true }) %></div>
     <% if (process.env.TALLER_DATOS) { %><div class="t-small"><%= process.env.TALLER_DATOS %></div><% } %>
     <div class="t-num">Orden <%= o.numero %></div>
     <div class="t-small"><%= h.fecha(o.fecha_ingreso, true) %></div>
@@ -23,7 +23,7 @@
   <% if (o.cliente_telefono) { %><div><b>Tel:</b> <%= o.cliente_telefono %></div><% } %>
   <div><b>Equipo:</b> <%= h.equipoNombre(o.equipo) %></div>
   <% if (o.equipo_serial) { %><div><b>Serial:</b> <%= o.equipo_serial %></div><% } %>
-  <% if (o.kilometraje) { %><div><b>Kilometraje:</b> <%= o.kilometraje.toLocaleString('es-CO') %> km</div><% } %>
+  <% if (o.kilometraje) { %><div><b>Kilometraje:</b> <%= h.miles(o.kilometraje) %> km</div><% } %>
   <% if (o.equipo_color) { %><div><b>Color:</b> <%= o.equipo_color %></div><% } %>
   <div><b>Estado:</b> <%= h.estadoLabel(o.estado) %></div>
   <% if (o.fecha_estimada) { %><div><b>Entrega estimada:</b> <%= h.dia(o.fecha_estimada) %></div><% } %>

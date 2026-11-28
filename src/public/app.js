@@ -4,8 +4,8 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const moneda = document.documentElement.dataset.moneda || 'COP';
-  const fmt = new Intl.NumberFormat(document.documentElement.dataset.locale || 'es-CO',
+  const moneda = document.documentElement.dataset.moneda || 'PEN';
+  const fmt = new Intl.NumberFormat(document.documentElement.dataset.locale || 'es-PE',
     { style: 'currency', currency: moneda, maximumFractionDigits: moneda === 'COP' ? 0 : 2 });
   const dinero = (n) => (n === null || n === undefined ? '' : fmt.format(n));
 

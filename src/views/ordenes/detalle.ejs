@@ -19,7 +19,7 @@
       <a href="/equipos/<%= o.equipo_id %>"><%= [o.equipo_marca, o.equipo_modelo].filter(Boolean).join(' ') || 'Ver equipo' %></a>
       <% if (o.equipo_placa) { %><span class="placa"><%= o.equipo_placa %></span><% } %>
       <% if (o.equipo_anio) { %><span class="muted"> · <%= o.equipo_anio %></span><% } %>
-      <% if (o.kilometraje) { %><span class="muted"> · <%= o.kilometraje.toLocaleString('es-CO') %> km</span><% } %>
+      <% if (o.kilometraje) { %><span class="muted"> · <%= h.miles(o.kilometraje) %> km</span><% } %>
       <% if (o.equipo_serial) { %><span class="muted"> · S/N <%= o.equipo_serial %></span><% } %>
       <% if (o.equipo_color) { %><span class="muted"> · <%= o.equipo_color %></span><% } %>
     </div>

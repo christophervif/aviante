@@ -1,8 +1,8 @@
 // Utilidades compartidas por rutas y vistas
 
-const MONEDA = process.env.MONEDA || 'COP';
-const LOCALE = process.env.LOCALE || 'es-CO';
-const ZONA = process.env.ZONA_HORARIA || 'America/Bogota';
+const MONEDA = process.env.MONEDA || 'PEN';
+const LOCALE = process.env.LOCALE || 'es-PE';
+const ZONA = process.env.ZONA_HORARIA || 'America/Lima';
 
 const fmtMoneda = new Intl.NumberFormat(LOCALE, {
   style: 'currency', currency: MONEDA,
@@ -41,6 +41,11 @@ function isoDia(d) {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const dd = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${dd}`;
+}
+
+// Enteros con separador de miles (kilometraje)
+function miles(n) {
+  return (Number(n) || 0).toLocaleString(LOCALE, { maximumFractionDigits: 0 });
 }
 
 function numeroOrden(id) {
@@ -131,8 +136,10 @@ function telefonoWhatsApp(tel) {
   if (!tel) return null;
   let d = String(tel).replace(/\D/g, '');
   if (!d) return null;
-  const cc = (process.env.INDICATIVO_PAIS || '57').replace(/\D/g, '');
-  if (d.length === 10 && !d.startsWith(cc)) d = cc + d;
+  const cc = (process.env.INDICATIVO_PAIS || '51').replace(/\D/g, '');
+  // Número local (Perú: 9 dígitos) → se antepone el indicativo; si es más largo ya lo trae
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.length <= 10) d = cc + d.replace(/^0+/, '');
   return d;
 }
 
@@ -147,7 +154,7 @@ function nombreTaller() {
 }
 
 module.exports = {
-  dinero, cantidad, fecha, dia, isoDia, numeroOrden,
+  dinero, cantidad, miles, fecha, dia, isoDia, numeroOrden,
   ESTADOS, ESTADO, ESTADOS_ACTIVOS, estadoLabel,
   setTipos, tipos, tipo, tipoLabel, checklistDe, CHECK_VALORES, checkLabel,
   CATEGORIAS, categoriaLabel, ETAPAS_FOTO, etapaLabel, horas,

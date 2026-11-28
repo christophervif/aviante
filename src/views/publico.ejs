@@ -4,17 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0F3D5C">
+  <link rel="icon" href="/static/icono.svg" type="image/svg+xml">
   <title><%= o.numero %> · <%= h.nombreTaller() %></title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body class="publico">
-<main class="main main-angosto">
-  <div class="marca marca-grande"><span class="marca-dot"></span><%= h.nombreTaller() %></div>
+<header class="pub-hero">
+  <svg class="heromark" viewBox="0 0 160 160" aria-hidden="true"><path d="M12 30 L68 44 L74 54 L80 130 L42 62 Z" fill="#fff"/><path d="M148 30 L92 44 L86 54 L80 130 L118 62 Z" fill="#00A878"/></svg>
+  <div class="pub-hero-in">
+    <%- include('partials/logo', { sub: 'e-Motor Center' }) %>
+    <div class="eyebrow">Seguimiento de tu servicio</div>
+  </div>
+</header>
+<main class="main main-angosto pub-main">
 
   <section class="card">
     <div class="muted small">Orden <%= o.numero %> · <%= h.fecha(o.fecha_ingreso) %></div>
     <h1 class="pub-equipo"><%= h.equipoNombre(o.equipo) %></h1>
-    <div class="muted"><%= o.cliente_nombre %><%= o.kilometraje ? ' · ' + o.kilometraje.toLocaleString('es-CO') + ' km' : '' %></div>
+    <div class="muted"><%= o.cliente_nombre %><%= o.kilometraje ? ' · ' + h.miles(o.kilometraje) + ' km' : '' %></div>
     <div class="pub-estado"><%- include('partials/estado', { estado: o.estado }) %></div>
 
     <% if (o.estado !== 'cancelado') { // Pasos principales; las esperas solo aparecen si la orden está en una de ellas
