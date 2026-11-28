@@ -12,9 +12,9 @@ router.get('/', async (req, res) => {
     db.many('SELECT estado, count(*)::int AS n FROM ordenes WHERE estado = ANY($1) GROUP BY estado', [h.ESTADOS_ACTIVOS]),
     db.many(`
       SELECT o.id, o.estado, o.fecha_ingreso, o.fecha_estimada, o.problema,
-             c.nombre AS cliente_nombre, e.tipo AS equipo_tipo, e.marca AS equipo_marca, e.modelo AS equipo_modelo,
+             c.nombre AS cliente_nombre, COALESCE(e.tipo, 'motor') AS equipo_tipo, COALESCE(e.marca, smb.nombre) AS equipo_marca, COALESCE(e.modelo, smm.nombre) AS equipo_modelo,
              e.placa AS equipo_placa, m.nombre AS mecanico_nombre
-      FROM ordenes o JOIN clientes c ON c.id = o.cliente_id JOIN equipos e ON e.id = o.equipo_id
+      FROM ordenes o JOIN clientes c ON c.id = o.cliente_id LEFT JOIN equipos e ON e.id = o.equipo_id LEFT JOIN motores sm ON sm.id = o.motor_id LEFT JOIN motor_marcas smb ON smb.id = sm.marca_id LEFT JOIN motor_modelos smm ON smm.id = sm.modelo_id
       LEFT JOIN usuarios m ON m.id = o.mecanico_id
       WHERE o.estado = ANY($1)
       ORDER BY o.fecha_estimada NULLS LAST, o.id
@@ -37,13 +37,13 @@ router.get('/ventas', async (req, res) => {
   const verTodas = req.query.ver === 'registradas';
   const ordenes = await db.many(`
     SELECT o.id, o.estado, o.fecha_entrega, o.ventas_registrado_en, c.nombre AS cliente_nombre,
-           e.tipo AS equipo_tipo, e.marca AS equipo_marca, e.modelo AS equipo_modelo,
+           COALESCE(e.tipo, 'motor') AS equipo_tipo, COALESCE(e.marca, smb.nombre) AS equipo_marca, COALESCE(e.modelo, smm.nombre) AS equipo_modelo,
            u.nombre AS registrado_por,
            (SELECT count(*)::int FROM orden_repuestos r WHERE r.orden_id = o.id) AS n_repuestos,
            (SELECT COALESCE(sum(cantidad*precio_unit),0) FROM orden_repuestos r WHERE r.orden_id = o.id) AS total_repuestos,
            (SELECT COALESCE(sum(cantidad*precio_unit),0) FROM orden_servicios s WHERE s.orden_id = o.id) AS total_servicios,
            o.descuento
-    FROM ordenes o JOIN clientes c ON c.id = o.cliente_id JOIN equipos e ON e.id = o.equipo_id
+    FROM ordenes o JOIN clientes c ON c.id = o.cliente_id LEFT JOIN equipos e ON e.id = o.equipo_id LEFT JOIN motores sm ON sm.id = o.motor_id LEFT JOIN motor_marcas smb ON smb.id = sm.marca_id LEFT JOIN motor_modelos smm ON smm.id = sm.modelo_id
     LEFT JOIN usuarios u ON u.id = o.ventas_registrado_por
     WHERE ${verTodas ? 'o.ventas_registrado_en IS NOT NULL' : `o.ventas_registrado_en IS NULL AND o.estado IN ('listo','entregado')`}
       AND (EXISTS (SELECT 1 FROM orden_repuestos r WHERE r.orden_id = o.id)

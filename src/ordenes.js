@@ -8,14 +8,14 @@ const SELECT_ORDEN = `
   SELECT o.*,
          c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.email AS cliente_email,
          c.documento AS cliente_documento,
-         e.tipo AS equipo_tipo, e.marca AS equipo_marca, e.modelo AS equipo_modelo,
+         COALESCE(e.tipo, 'motor') AS equipo_tipo, COALESCE(e.marca, smb.nombre) AS equipo_marca, COALESCE(e.modelo, smm.nombre) AS equipo_modelo,
          e.serial AS equipo_serial, e.color AS equipo_color, e.detalles AS equipo_detalles,
          e.placa AS equipo_placa, e.anio AS equipo_anio,
          m.nombre AS mecanico_nombre,
          vr.nombre AS ventas_registrado_por_nombre
   FROM ordenes o
   JOIN clientes c ON c.id = o.cliente_id
-  JOIN equipos e ON e.id = o.equipo_id
+  LEFT JOIN equipos e ON e.id = o.equipo_id LEFT JOIN motores sm ON sm.id = o.motor_id LEFT JOIN motor_marcas smb ON smb.id = sm.marca_id LEFT JOIN motor_modelos smm ON smm.id = sm.modelo_id
   LEFT JOIN usuarios m ON m.id = o.mecanico_id
   LEFT JOIN usuarios vr ON vr.id = o.ventas_registrado_por`;
 

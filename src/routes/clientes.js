@@ -53,8 +53,8 @@ router.get('/clientes/:id', async (req, res) => {
   const [equipos, ordenes, motores] = await Promise.all([
     db.many(`SELECT e.*, (SELECT count(*)::int FROM ordenes o WHERE o.equipo_id = e.id) AS n_ordenes
              FROM equipos e WHERE e.cliente_id = $1 ORDER BY e.id DESC`, [id]),
-    db.many(`SELECT o.id, o.estado, o.fecha_ingreso, o.problema, e.tipo AS equipo_tipo, e.marca AS equipo_marca, e.modelo AS equipo_modelo, e.placa AS equipo_placa
-             FROM ordenes o JOIN equipos e ON e.id = o.equipo_id WHERE o.cliente_id = $1 ORDER BY o.id DESC`, [id]),
+    db.many(`SELECT o.id, o.estado, o.fecha_ingreso, o.problema, COALESCE(e.tipo, 'motor') AS equipo_tipo, COALESCE(e.marca, smb.nombre) AS equipo_marca, COALESCE(e.modelo, smm.nombre) AS equipo_modelo, e.placa AS equipo_placa
+             FROM ordenes o LEFT JOIN equipos e ON e.id = o.equipo_id LEFT JOIN motores sm ON sm.id = o.motor_id LEFT JOIN motor_marcas smb ON smb.id = sm.marca_id LEFT JOIN motor_modelos smm ON smm.id = sm.modelo_id WHERE o.cliente_id = $1 ORDER BY o.id DESC`, [id]),
     db.many(`SELECT mt.id, mt.serial, ma.nombre AS marca, mo.nombre AS modelo,
                (SELECT max(o.fecha_entrega) FROM ordenes o WHERE o.motor_id = mt.id AND o.estado = 'entregado') AS ultimo
              FROM motores mt JOIN motor_marcas ma ON ma.id = mt.marca_id LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id

@@ -5,6 +5,7 @@ const h = require('../helpers');
 const config = require('../config');
 const M = require('../motores');
 const { requireAdmin } = require('../auth');
+const nube = require('../nube');
 
 const router = express.Router();
 const txt = (v) => {
@@ -84,9 +85,11 @@ router.get('/motores/:id', async (req, res) => {
     db.many(`SELECT p.*, c.nombre AS cliente_nombre FROM motor_propietarios p JOIN clientes c ON c.id = p.cliente_id
              WHERE p.motor_id = $1 ORDER BY p.desde DESC, p.id DESC`, [m.id]),
     db.many(`SELECT o.id, o.estado, o.fecha_ingreso, o.fecha_entrega, o.problema, o.diagnostico, c.nombre AS cliente_nombre,
+               o.equipo_id, e.tipo AS equipo_tipo, e.marca AS equipo_marca, e.modelo AS equipo_modelo, e.placa AS equipo_placa,
                (SELECT string_agg(descripcion, ' · ' ORDER BY id) FROM orden_servicios s WHERE s.orden_id = o.id AND NOT s.es_credito) AS servicios,
                (SELECT count(*)::int FROM orden_pasos p WHERE p.orden_id = o.id AND p.hecho_en IS NOT NULL) AS pasos_hechos
-             FROM ordenes o JOIN clientes c ON c.id = o.cliente_id WHERE o.motor_id = $1 ORDER BY o.id DESC`, [m.id]),
+             FROM ordenes o JOIN clientes c ON c.id = o.cliente_id LEFT JOIN equipos e ON e.id = o.equipo_id
+             WHERE o.motor_id = $1 ORDER BY o.id DESC`, [m.id]),
     db.many('SELECT id, nombre, precio FROM catalogo_servicios WHERE id = ANY($1)', [[m.preventivo_id, m.overhaul_id].filter(Boolean)]),
   ]);
   let proximo = null;
@@ -145,6 +148,7 @@ router.post('/motores/:id/foto', express.raw({ type: 'image/*', limit: '12mb' })
   const r = await db.query('UPDATE motores SET foto = $2, foto_mime = $3, foto_ancho = $4, foto_alto = $5 WHERE id = $1',
     [id, buf, buf[0] === 0xff ? 'image/jpeg' : 'image/png', ancho, alto]);
   if (!r.rowCount) return res.status(404).json({ error: 'El motor no existe' });
+  await nube.encolar('motor_foto', id);
   res.json({ ok: true });
 });
 

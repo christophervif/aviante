@@ -178,6 +178,35 @@ src/
   public/            estilos y JavaScript del navegador
 ```
 
+## Informe técnico con Claude
+
+En cada orden, **Informe técnico** abre una pantalla para revisar los textos (servicio solicitado, diagnóstico,
+observaciones, descripción y comentarios de cada foto) y genera un PDF con la marca, los trabajos realizados,
+las fotos con sus círculos y comentarios, el detalle de montos, el próximo mantenimiento y la garantía.
+
+El botón **✨ Mejorar textos** usa la API de Claude para corregir la redacción y proponer un resumen y
+recomendaciones, sin inventar datos. Siempre se revisa antes de generar el PDF. Para activarlo:
+
+1. Crea una cuenta en console.anthropic.com, carga crédito y crea una **API key**.
+2. En Railway → aviante → Variables: `ANTHROPIC_API_KEY=sk-ant-...`
+
+## Copia automática en OneDrive
+
+Las fotos (original y con marcas, más un .txt con los comentarios), las fotos de motores y los informes PDF
+se copian solos a **OneDrive › Aplicaciones › (nombre de la app) › Ordenes/AAAA/OS-0000 - Cliente**. El portal
+solo puede escribir en esa carpeta.
+
+1. Entra a **portal.azure.com** con tu cuenta Microsoft → **Microsoft Entra ID → App registrations → New registration**.
+   - Nombre: `Aviante Portal` (así se llamará la carpeta).
+   - Tipos de cuenta: **Accounts in any organizational directory and personal Microsoft accounts**.
+   - Redirect URI: plataforma **Web**, `https://portal.aviante.pe/config/nube/onedrive/callback`.
+2. Copia el **Application (client) ID** → variable `MS_CLIENT_ID`.
+3. **Certificates & secrets → New client secret** → copia el *Value* → variable `MS_CLIENT_SECRET`
+   (anota cuándo vence para renovarlo).
+4. **API permissions → Add → Microsoft Graph → Delegated**: `Files.ReadWrite.AppFolder`, `offline_access`, `User.Read`.
+5. En el portal: **Ajustes → Conectar OneDrive** e inicia sesión con tu cuenta. Con **Copiar todo lo existente**
+   se suben también las fotos anteriores.
+
 ## Ideas para después
 
 - Aprobación de presupuesto por parte del cliente desde su enlace.

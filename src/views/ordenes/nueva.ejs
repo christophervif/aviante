@@ -36,6 +36,8 @@
   <!-- 2. Equipo -->
   <section class="card">
     <h2><span class="paso">2</span> Equipo</h2>
+    <label class="check solo-motor"><input type="checkbox" name="solo_motor" value="1" id="solo_motor"> Vino solo el motor (sin bicicleta)</label>
+    <div id="bloque-equipo">
     <div id="equipo-existente" <%= equipos.length ? '' : 'hidden' %>>
       <label>Equipo del cliente
         <select name="equipo_id" id="equipo_id">
@@ -61,6 +63,7 @@
         <label>Color<input name="equipo_color"></label>
       </div>
       <label>Detalles <span class="muted small">(cilindraje, combustible, potencia, voltaje…)</span><input name="equipo_detalles"></label>
+    </div>
     </div>
   </section>
 

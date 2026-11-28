@@ -14,7 +14,7 @@ const h = require('./helpers');
 const crypto = require('crypto');
 const fs = require('fs');
 const VERSION_ESTATICOS = crypto.createHash('sha1')
-  .update(Buffer.concat(['styles.css', 'app.js', 'anotar.js', 'icono.svg', 'favicon.ico', 'apple-touch-icon.png', 'manifest.webmanifest']
+  .update(Buffer.concat(['styles.css', 'app.js', 'anotar.js', 'informe.js', 'icono.svg', 'favicon.ico', 'apple-touch-icon.png', 'manifest.webmanifest']
     .map((f) => fs.readFileSync(path.join(__dirname, 'public', f)))))
   .digest('hex').slice(0, 10);
 
@@ -74,6 +74,7 @@ app.use(require('./routes/inicio'));
 app.use(require('./routes/ordenes'));
 app.use(require('./routes/clientes'));
 app.use(require('./routes/motores'));
+app.use(require('./routes/informe'));
 app.use(require('./routes/fotos'));
 app.use(require('./routes/catalogo'));
 app.use(require('./routes/admin'));
@@ -94,5 +95,8 @@ const PORT = process.env.PORT || 3000;
 migrate()
   .then(auth.asegurarAdmin)
   .then(() => require('./config').cargarTipos())
-  .then(() => app.listen(PORT, () => console.log(`Servicios del taller en http://localhost:${PORT}`)))
+  .then(() => app.listen(PORT, () => {
+    console.log(`Servicios del taller en http://localhost:${PORT}`);
+    require('./nube').iniciar();
+  }))
   .catch((e) => { console.error('No se pudo iniciar:', e.message); process.exit(1); });

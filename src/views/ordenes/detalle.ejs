@@ -18,7 +18,7 @@
     </div>
     <div class="orden-sub">
       <span class="tag tag-<%= o.equipo_tipo %>"><%= h.tipoLabel(o.equipo_tipo) %></span>
-      <a href="/equipos/<%= o.equipo_id %>"><%= [o.equipo_marca, o.equipo_modelo].filter(Boolean).join(' ') || 'Ver equipo' %></a>
+      <% if (o.equipo_id) { %><a href="/equipos/<%= o.equipo_id %>"><%= [o.equipo_marca, o.equipo_modelo].filter(Boolean).join(' ') || 'Ver equipo' %></a><% } else { %><span>Vino solo el motor</span><% } %>
       <% if (o.equipo_placa) { %><span class="placa"><%= o.equipo_placa %></span><% } %>
       <% if (o.equipo_anio) { %><span class="muted"> · <%= o.equipo_anio %></span><% } %>
       <% if (o.kilometraje) { %><span class="muted"> · <%= h.miles(o.kilometraje) %> km</span><% } %>
@@ -30,6 +30,7 @@
     <a class="btn btn-wa" target="_blank" rel="noopener" href="<%= h.waLink(o.cliente_telefono, msgWa) %>">WhatsApp</a>
     <button type="button" class="btn" data-copiar="<%= enlace %>">Copiar enlace</button>
     <a class="btn" href="/ordenes/<%= o.id %>/ticket" target="_blank">Ticket</a>
+    <a class="btn" href="/ordenes/<%= o.id %>/informe">Informe técnico</a>
     <a class="btn <%= tieneLineas && !o.ventas_registrado_en ? 'btn-accent' : '' %>" href="/ordenes/<%= o.id %>/resumen">Resumen para ventas</a>
   </div>
 </div>

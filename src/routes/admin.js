@@ -94,6 +94,10 @@ router.get('/config', requireAdmin, async (req, res) => {
   res.render('config', {
     tarifa: await config.tarifaGeneral(), tipos: await config.cargarTipos(), meses,
     acreditable: (await config.ajuste('diagnostico_acreditable', 'true')) === 'true',
+    nube: await require('../nube').estado(),
+    retorno: require('../nube').urlRetorno(`${req.protocol}://${req.get('host')}`),
+    garantia: await config.ajuste('texto_garantia', ''),
+    iaDisponible: require('../ia').disponible(),
   });
 });
 
@@ -127,6 +131,57 @@ router.post('/config/tipos/:key', requireAdmin, async (req, res) => {
   await config.cargarTipos();
   req.flash('ok', `Tipo "${txt(b.nombre) || t.nombre}" actualizado.`);
   res.redirect(`/config#tipo-${t.key}`);
+});
+
+/* ---------- Copia en OneDrive ---------- */
+
+router.get('/config/nube/onedrive/conectar', requireAdmin, (req, res) => {
+  const nube = require('../nube');
+  if (!nube.configurado()) {
+    req.flash('error', 'Faltan MS_CLIENT_ID y MS_CLIENT_SECRET en las variables de Railway.');
+    return res.redirect('/config#nube');
+  }
+  req.session.nubeState = nube.nuevoState();
+  res.redirect(nube.urlConectar(`${req.protocol}://${req.get('host')}`, req.session.nubeState));
+});
+
+router.get('/config/nube/onedrive/callback', requireAdmin, async (req, res) => {
+  const nube = require('../nube');
+  const { code, state, error, error_description: desc } = req.query;
+  if (error) {
+    req.flash('error', `Microsoft no autorizó la conexión: ${desc || error}`);
+  } else if (!code || !state || state !== req.session.nubeState) {
+    req.flash('error', 'La conexión expiró o no es válida. Inténtalo de nuevo.');
+  } else {
+    try {
+      const me = await nube.completarConexion(String(code), `${req.protocol}://${req.get('host')}`);
+      req.flash('ok', `OneDrive conectado (${me.mail || me.userPrincipalName || me.displayName}). Las fotos e informes nuevos se copiarán solos.`);
+    } catch (e) {
+      req.flash('error', `No se pudo conectar OneDrive: ${e.message}`);
+    }
+  }
+  delete req.session.nubeState;
+  res.redirect('/config#nube');
+});
+
+router.post('/config/nube/desconectar', requireAdmin, async (req, res) => {
+  await require('../nube').desconectar();
+  req.flash('ok', 'OneDrive desconectado. Los archivos ya copiados siguen en tu OneDrive.');
+  res.redirect('/config#nube');
+});
+
+router.post('/config/nube/copiar-todo', requireAdmin, async (req, res) => {
+  const nube = require('../nube');
+  await nube.encolarTodo();
+  nube.procesar().catch(() => {});
+  req.flash('ok', 'Se programó la copia de todas las fotos e informes existentes. Avanza en segundo plano.');
+  res.redirect('/config#nube');
+});
+
+router.post('/config/garantia', requireAdmin, async (req, res) => {
+  await config.guardarAjuste('texto_garantia', String(req.body.texto_garantia || '').trim());
+  req.flash('ok', 'Texto de garantía guardado.');
+  res.redirect('/config#informe');
 });
 
 /* ---------- Estado de la conexión al stock ---------- */

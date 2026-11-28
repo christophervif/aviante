@@ -17,6 +17,39 @@
   <p class="muted small">Cada servicio del catálogo tiene sus horas: el precio sale de horas × tarifa. Si un tipo de equipo tiene su propia tarifa (por ejemplo, autos), se usa esa. Las órdenes guardan la tarifa del momento, así que cambiarla no altera órdenes anteriores.</p>
 </section>
 
+<section class="card" id="nube">
+  <h2>Copia de fotos e informes en OneDrive</h2>
+  <% if (!nube.configurado) { %>
+    <p class="muted">Para activarla hay que registrar el portal en Microsoft una sola vez y poner <code>MS_CLIENT_ID</code> y <code>MS_CLIENT_SECRET</code> en las variables de Railway. Dirección de retorno a usar en el registro:</p>
+    <p><code class="copiable"><%= retorno %></code> <button type="button" class="btn btn-sm" data-copiar="<%= retorno %>">Copiar</button></p>
+  <% } else if (!nube.activa) { %>
+    <p class="muted">Las fotos (originales y con marcas), las fotos de motores y los informes se copiarán solos en <b>OneDrive › Aplicaciones</b>, ordenados por año y por orden.</p>
+    <a class="btn btn-accent" href="/config/nube/onedrive/conectar">Conectar OneDrive</a>
+  <% } else { %>
+    <div class="flash flash-ok">Conectado a OneDrive<%= nube.cuenta ? ': ' + nube.cuenta : '' %></div>
+    <div class="fila small">
+      <span>Copiados: <b><%= nube.copiados %></b></span>
+      <span>En cola: <b><%= nube.pendientes %></b></span>
+      <span class="<%= nube.errores ? 'txt-rojo' : '' %>">Con error: <b><%= nube.errores %></b></span>
+    </div>
+    <% if (nube.errores && nube.ultimoError) { %><p class="small txt-rojo">Último error: <%= nube.ultimoError %></p><% } %>
+    <div class="fila mt">
+      <form method="post" action="/config/nube/copiar-todo" class="inline"><button class="btn btn-sm" type="submit">Copiar todo lo existente</button></form>
+      <a class="btn btn-sm btn-ghost" href="/config/nube/onedrive/conectar">Reconectar</a>
+      <form method="post" action="/config/nube/desconectar" class="inline" data-confirmar="¿Desconectar OneDrive? Lo ya copiado se queda en tu OneDrive."><button class="btn btn-sm btn-ghost" type="submit">Desconectar</button></form>
+    </div>
+  <% } %>
+</section>
+
+<section class="card" id="informe">
+  <h2>Informe técnico</h2>
+  <p class="small"><%= iaDisponible ? '✓ Mejora de textos con Claude activa.' : 'Para mejorar los textos con Claude, agrega ANTHROPIC_API_KEY en las variables de Railway.' %></p>
+  <form method="post" action="/config/garantia" class="form">
+    <label>Texto de garantía que sale al final del informe<textarea name="texto_garantia" rows="3"><%= garantia %></textarea></label>
+    <div><button class="btn" type="submit">Guardar</button></div>
+  </form>
+</section>
+
 <section class="card" id="recordatorios">
   <h2>Recordatorios y diagnóstico</h2>
   <form method="post" action="/config/recordatorios" class="form">

@@ -486,3 +486,13 @@ a.link, .link { color: var(--accent); }
 .card-aprobar { border: 2px solid var(--accent); }
 .hechos-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
 .hecho-ok { color: var(--accent); font-weight: 800; }
+.solo-motor { margin-bottom: .6rem; }
+/* Informe técnico */
+.ia-card { border: 1px solid #B6E6D4; background: linear-gradient(180deg, #F3FBF8, #fff); }
+textarea.mejorado { border-color: var(--accent); background: #F3FBF8; }
+.informe-fotos { display: grid; gap: 1rem; }
+.informe-foto { display: grid; gap: .8rem; border-top: 1px solid var(--line); padding-top: .9rem; }
+@media (min-width: 760px) { .informe-foto { grid-template-columns: 300px 1fr; } }
+.marca-campo { grid-template-columns: auto 1fr !important; align-items: start; }
+.listo-informe { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem; }
+.informe-pub { border: 2px solid var(--accent); }

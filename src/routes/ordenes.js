@@ -54,15 +54,15 @@ router.get('/ordenes', async (req, res) => {
     const idBuscado = parseInt(q.replace(/\D/g, ''), 10);
     const p = params.push(`%${q}%`);
     let cond = `c.nombre ILIKE $${p} OR c.telefono ILIKE $${p} OR e.marca ILIKE $${p} OR e.modelo ILIKE $${p} OR e.serial ILIKE $${p}
-                OR replace(e.placa, ' ', '') ILIKE replace($${p}, ' ', '')`;
+                OR replace(e.placa, ' ', '') ILIKE replace($${p}, ' ', '') OR replace(sm.serial, ' ', '') ILIKE replace($${p}, ' ', '')`;
     if (Number.isInteger(idBuscado)) cond += ` OR o.id = $${params.push(idBuscado)}`;
     where.push(`(${cond})`);
   }
   const ordenes = await db.many(`
     SELECT o.id, o.estado, o.fecha_ingreso, o.fecha_estimada, o.problema,
-           c.nombre AS cliente_nombre, e.tipo AS equipo_tipo, e.marca AS equipo_marca, e.modelo AS equipo_modelo,
+           c.nombre AS cliente_nombre, COALESCE(e.tipo, 'motor') AS equipo_tipo, COALESCE(e.marca, smb.nombre) AS equipo_marca, COALESCE(e.modelo, smm.nombre) AS equipo_modelo,
            e.placa AS equipo_placa, m.nombre AS mecanico_nombre
-    FROM ordenes o JOIN clientes c ON c.id = o.cliente_id JOIN equipos e ON e.id = o.equipo_id
+    FROM ordenes o JOIN clientes c ON c.id = o.cliente_id LEFT JOIN equipos e ON e.id = o.equipo_id LEFT JOIN motores sm ON sm.id = o.motor_id LEFT JOIN motor_marcas smb ON smb.id = sm.marca_id LEFT JOIN motor_modelos smm ON smm.id = sm.modelo_id
     LEFT JOIN usuarios m ON m.id = o.mecanico_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY o.id DESC LIMIT 200`, params);
@@ -102,8 +102,10 @@ router.post('/ordenes', async (req, res) => {
   const userId = req.session.user.id;
   const problema = txt(b.problema);
   const clienteExistente = Number.isInteger(parseInt(b.cliente_id, 10));
+  const tieneMotor = Number.isInteger(parseInt(b.motor_id, 10)) || (txt(b.motor_serial) && parseInt(b.motor_marca_id, 10));
   const errorForm = !problema ? 'Describe el problema o el servicio solicitado.'
     : !clienteExistente && !txt(b.cliente_nombre) ? 'Elige un cliente o escribe el nombre del cliente nuevo.'
+    : b.solo_motor === '1' && !tieneMotor ? 'Si vino solo el motor, elige el motor o escribe su marca y número de serie.'
     : null;
   if (errorForm) {
     req.flash('error', errorForm);
@@ -123,10 +125,13 @@ router.post('/ordenes', async (req, res) => {
       )).rows[0].id;
     }
 
-    // Equipo: existente (del mismo cliente) o nuevo
+    // Equipo: existente (del mismo cliente), nuevo, o ninguno si vino solo el motor
     let equipoId = parseInt(b.equipo_id, 10);
     let tipo;
-    if (Number.isInteger(equipoId)) {
+    if (b.solo_motor === '1') {
+      equipoId = null;
+      tipo = 'motor';
+    } else if (Number.isInteger(equipoId)) {
       const e = (await cx.query('SELECT tipo FROM equipos WHERE id = $1 AND cliente_id = $2', [equipoId, clienteId])).rows[0];
       if (!e) throw new Error('El equipo no pertenece a ese cliente');
       tipo = e.tipo;

@@ -37,6 +37,7 @@
           <li class="<%= o.estado === 'entregado' ? 'tl-estado' : '' %>">
             <div class="tl-meta"><%= h.fecha(o.fecha_entrega || o.fecha_ingreso) %> · <a href="/ordenes/<%= o.id %>"><%= h.numeroOrden(o.id) %></a> · <%- include('../partials/estado', { estado: o.estado }) %> · <%= o.cliente_nombre %></div>
             <div class="tl-texto"><b><%= o.servicios || o.problema %></b></div>
+            <div class="small"><%- o.equipo_id ? 'Vino en: <a href="/equipos/' + o.equipo_id + '">' + h.equipoNombre({ tipo: o.equipo_tipo, marca: o.equipo_marca, modelo: o.equipo_modelo, placa: o.equipo_placa }).replace(/[<>&"]/g, '') + '</a>' : '<span class="muted">Vino solo el motor</span>' %></div>
             <% if (o.pasos_hechos) { %><div class="muted small"><%= o.pasos_hechos %> trabajos realizados</div><% } %>
             <% if (o.diagnostico) { %><div class="muted small"><%= o.diagnostico %></div><% } %>
           </li>

@@ -297,7 +297,10 @@
     const equipoSel = $('#equipo_id');
     const nuevoEquipo = $('#nuevo-equipo');
 
+    const soloMotor = $('#solo_motor');
+    const bloqueEquipo = $('#bloque-equipo');
     const tipoActual = () => {
+      if (soloMotor && soloMotor.checked) return 'motor';
       if (!equipoExistente.hidden && equipoSel.value) {
         return equipoSel.selectedOptions[0].dataset.tipo || 'bicicleta';
       }
@@ -446,6 +449,12 @@
     };
 
     equipoSel.addEventListener('change', actualizarEquipo);
+    soloMotor.addEventListener('change', () => {
+      bloqueEquipo.hidden = soloMotor.checked;
+      $$('input, select', bloqueEquipo).forEach((x) => { if (x.id !== 'equipo_id' || !equipoExistente.hidden) x.disabled = soloMotor.checked; });
+      if (!soloMotor.checked) actualizarEquipo();
+      else { actualizarChecklist(); if (motorSel.value === 'ninguno') { motorSel.value = 'nuevo'; } actualizarMotor(); }
+    });
     $$('input[name="equipo_tipo"]', form).forEach((r) => r.addEventListener('change', actualizarChecklist));
 
     form.addEventListener('submit', (ev) => {

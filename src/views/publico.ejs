@@ -40,6 +40,12 @@
     <% } %>
   </section>
 
+  <% if (o.informePublico) { %>
+    <a class="card card-link informe-pub" href="/t/<%= o.token %>/informe.pdf" target="_blank">
+      <div class="fila-entre"><div><b>Informe técnico</b><div class="muted small">PDF con el diagnóstico, los trabajos y las fotos</div></div><span class="btn btn-sm btn-accent">Descargar</span></div>
+    </a>
+  <% } %>
+
   <section class="card">
     <h2>Servicio solicitado</h2>
     <p><%= o.problema %></p>

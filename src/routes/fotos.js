@@ -4,6 +4,7 @@ const express = require('express');
 const db = require('../db');
 const h = require('../helpers');
 const Ordenes = require('../ordenes');
+const nube = require('../nube');
 
 const router = express.Router();
 const ETAPAS = h.ETAPAS_FOTO.map((e) => e.key);
@@ -50,6 +51,7 @@ router.post('/ordenes/:id/fotos', express.raw({ type: 'image/*', limit: '12mb' }
      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
     [ordenId, req.body, mime, ancho, alto, etapa, req.session.user.id]);
   await Ordenes.tocar(ordenId);
+  await nube.encolar('foto', f.id);
   res.json({ id: f.id });
 });
 
@@ -90,6 +92,7 @@ router.post('/fotos/:id', async (req, res) => {
     `UPDATE orden_fotos SET anotaciones = $2, descripcion = $3, etapa = $4, visible_cliente = $5 WHERE id = $1`,
     [f.id, JSON.stringify(marcas), String(b.descripcion || '').trim().slice(0, 1000) || null,
       ETAPAS.includes(b.etapa) ? b.etapa : f.etapa, b.visible_cliente !== false]);
+  if (marcas.length) await nube.encolar('foto_marcada', f.id);
   res.json({ ok: true, marcas: marcas.length });
 });
 

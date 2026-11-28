@@ -11,6 +11,8 @@ router.get('/t/:token', async (req, res) => {
   if (!o) return res.status(404).render('error', { titulo: 'Orden no encontrada', mensaje: 'Revisa el enlace que te enviamos.', publico: true });
   o.notas = o.notas.filter((n) => n.visible_cliente);
   o.fotos = o.fotos.filter((f) => f.visible_cliente);
+  const inf = await db.one('SELECT publico FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
+  o.informePublico = !!(inf && inf.publico);
   res.set('X-Robots-Tag', 'noindex');
   res.render('publico', { o, mostrarPrecios: process.env.PUBLICO_MOSTRAR_PRECIOS !== 'false' });
 });
@@ -27,6 +29,18 @@ router.post('/t/:token/aprobacion', express.urlencoded({ extended: false }), asy
     else if (req.body.accion === 'rechazar') await Ordenes.rechazar(o.id, 'cliente', null);
   }
   res.redirect(`/t/${token}#presupuesto`);
+});
+
+// Informe técnico (el último, si el taller lo dejó disponible)
+router.get('/t/:token/informe.pdf', async (req, res) => {
+  const token = String(req.params.token || '');
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return res.status(404).end();
+  const inf = await db.one(`SELECT i.pdf, i.publico, o.id AS orden_id FROM informes i JOIN ordenes o ON o.id = i.orden_id
+                            WHERE o.token = $1 ORDER BY i.id DESC LIMIT 1`, [token]);
+  if (!inf || !inf.publico || !inf.pdf) return res.status(404).render('error', { titulo: 'Informe no disponible', mensaje: 'Este informe aún no está disponible.', publico: true });
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `inline; filename="Informe-tecnico-OS-${String(inf.orden_id).padStart(4, '0')}.pdf"`);
+  res.send(inf.pdf);
 });
 
 // Fotos visibles para el cliente
