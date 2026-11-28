@@ -97,12 +97,13 @@ async function encolar(tipo, refId) {
   } catch (e) { console.error('nube.encolar:', e.message); }
 }
 
+// Vuelve a copiar todo (los archivos con el mismo nombre se reemplazan en OneDrive)
 async function encolarTodo() {
-  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT 'foto', id FROM orden_fotos ON CONFLICT DO NOTHING`);
-  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT 'foto_marcada', id FROM orden_fotos WHERE jsonb_array_length(anotaciones) > 0 ON CONFLICT DO NOTHING`);
-  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT 'motor_foto', id FROM motores WHERE foto IS NOT NULL ON CONFLICT DO NOTHING`);
-  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT DISTINCT ON (orden_id) 'informe', id FROM informes ORDER BY orden_id, id DESC ON CONFLICT DO NOTHING`);
-  await db.query(`UPDATE nube_cola SET estado = 'pendiente', intentos = 0 WHERE estado = 'error'`);
+  const reencolar = `ON CONFLICT (tipo, ref_id) DO UPDATE SET estado = 'pendiente', intentos = 0, error = NULL, actualizado_en = now()`;
+  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT 'foto', id FROM orden_fotos ${reencolar}`);
+  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT 'foto_marcada', id FROM orden_fotos WHERE jsonb_array_length(anotaciones) > 0 ${reencolar}`);
+  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT 'motor_foto', id FROM motores WHERE foto IS NOT NULL ${reencolar}`);
+  await db.query(`INSERT INTO nube_cola (tipo, ref_id) SELECT DISTINCT ON (orden_id) 'informe', id FROM informes ORDER BY orden_id, id DESC ${reencolar}`);
 }
 
 /* ---------- Armado de archivos ---------- */
@@ -112,7 +113,10 @@ const limpiar = (s) => String(s || '').replace(/[\\/:*?"<>|#%]+/g, ' ').replace(
 async function carpetaOrden(ordenId) {
   const o = await db.one(`SELECT o.id, o.fecha_ingreso, c.nombre FROM ordenes o JOIN clientes c ON c.id = o.cliente_id WHERE o.id = $1`, [ordenId]);
   if (!o) return null;
-  return `Ordenes/${new Date(o.fecha_ingreso).getFullYear()}/${h.numeroOrden(o.id)} - ${limpiar(o.nombre)}`;
+  // Fecha de ingreso en hora de Lima, en formato AAAA-MM-DD para que las carpetas se ordenen por fecha
+  const fecha = new Intl.DateTimeFormat('en-CA', { timeZone: process.env.ZONA_HORARIA || 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date(o.fecha_ingreso));
+  return `Ordenes/${fecha.slice(0, 4)}/${fecha} ${h.numeroOrden(o.id)} - ${limpiar(o.nombre)}`;
 }
 
 // Dígitos de 7 segmentos (sin depender de fuentes instaladas en el servidor)
