@@ -76,6 +76,19 @@ async function subir(ruta, buffer, tipo) {
   return graph('PUT', `/me/drive/special/approot:/${p}:/content`, buffer, tipo);
 }
 
+// Borra en OneDrive la carpeta de una orden (al eliminar la orden). Si no existe, no pasa nada.
+async function borrarCarpetaOrden(ordenId) {
+  if (!(await activa())) return;
+  const carpeta = await carpetaOrden(ordenId);
+  if (!carpeta) return;
+  const p = carpeta.split('/').map(encodeURIComponent).join('/');
+  try {
+    await graph('DELETE', `/me/drive/special/approot:/${p}`);
+  } catch (e) {
+    if (!/404|not ?found|itemNotFound|no se encontr/i.test(e.message)) console.error('nube.borrarCarpetaOrden:', e.message);
+  }
+}
+
 async function desconectar() {
   for (const k of ['onedrive_refresh_token', 'onedrive_cuenta']) await config.guardarAjuste(k, '');
   await config.guardarAjuste('nube_activa', 'false');
@@ -157,14 +170,20 @@ async function fotoMarcada(f) {
 
 async function armar(item) {
   if (item.tipo === 'foto' || item.tipo === 'foto_marcada') {
-    const f = await db.one('SELECT id, orden_id, datos, mime, ancho, alto, etapa, anotaciones FROM orden_fotos WHERE id = $1', [item.ref_id]);
+    const f = await db.one('SELECT id, orden_id, datos, mime, ancho, alto, etapa, descripcion, anotaciones FROM orden_fotos WHERE id = $1', [item.ref_id]);
     if (!f) return null;
     const carpeta = await carpetaOrden(f.orden_id);
     const base = `${carpeta}/Fotos/foto-${String(f.id).padStart(5, '0')}-${f.etapa}`;
-    if (item.tipo === 'foto') return { ruta: `${base}.jpg`, datos: f.datos, tipo: f.mime };
+    // Texto de la foto: descripción general + comentario de cada marca
+    const lineas = [];
+    if (f.descripcion) lineas.push(f.descripcion, '');
+    (f.anotaciones || []).forEach((m, i) => lineas.push(`${i + 1}. ${m.texto || ''}`));
+    const extra = lineas.length
+      ? { ruta: `${base}-comentarios.txt`, datos: Buffer.from(lineas.join('\r\n'), 'utf8'), tipo: 'text/plain; charset=utf-8' }
+      : null;
+    if (item.tipo === 'foto') return { ruta: `${base}.jpg`, datos: f.datos, tipo: f.mime, extra };
     if (!(f.anotaciones || []).length) return null;
-    const texto = (f.anotaciones || []).map((m, i) => `${i + 1}. ${m.texto || ''}`).join('\n');
-    return { ruta: `${base}-marcada.jpg`, datos: await fotoMarcada(f), tipo: 'image/jpeg', extra: { ruta: `${base}-comentarios.txt`, datos: Buffer.from(texto, 'utf8'), tipo: 'text/plain; charset=utf-8' } };
+    return { ruta: `${base}-marcada.jpg`, datos: await fotoMarcada(f), tipo: 'image/jpeg', extra };
   }
   if (item.tipo === 'informe') {
     const i = await db.one('SELECT id, orden_id, pdf FROM informes WHERE id = $1', [item.ref_id]);
@@ -234,4 +253,4 @@ async function estado() {
 
 const nuevoState = () => crypto.randomBytes(16).toString('hex');
 
-module.exports = { configurado, urlConectar, urlRetorno, completarConexion, desconectar, encolar, encolarTodo, procesar, iniciar, estado, nuevoState, activa };
+module.exports = { borrarCarpetaOrden, configurado, urlConectar, urlRetorno, completarConexion, desconectar, encolar, encolarTodo, procesar, iniciar, estado, nuevoState, activa };

@@ -6,6 +6,8 @@ const Ordenes = require('../ordenes');
 const stock = require('../stock');
 const config = require('../config');
 const M = require('../motores');
+const nube = require('../nube');
+const { requireAdmin } = require('../auth');
 
 const router = express.Router();
 
@@ -330,6 +332,25 @@ router.post('/ordenes/:id/servicios/:sid', async (req, res) => {
   await Ordenes.tocar(o.id);
   await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
   res.redirect(`/ordenes/${o.id}#servicios`);
+});
+
+// Eliminar una orden completa (solo administrador). Pide escribir el número para evitar errores.
+router.post('/ordenes/:id/eliminar', requireAdmin, async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const escrito = String((req.body || {}).confirmar || '').trim().toUpperCase().replace(/\s+/g, '');
+  const ok = [o.numero, String(o.id), o.numero.replace('OS-', '')].some((x) => x.toUpperCase() === escrito)
+    || o.numero.replace(/^OS-0*/, '') === escrito.replace(/^OS-0*/, '');
+  if (!ok) {
+    req.flash('error', `Para eliminar escribe ${o.numero} en la casilla.`);
+    return res.redirect(`/ordenes/${o.id}#eliminar`);
+  }
+  await nube.borrarCarpetaOrden(o.id).catch(() => {});
+  await db.query('DELETE FROM ordenes WHERE id = $1', [o.id]);
+  // Si era la última orden, el número se libera: la siguiente vuelve a usar ese número
+  await db.query(`SELECT setval(pg_get_serial_sequence('ordenes', 'id'), COALESCE((SELECT MAX(id) FROM ordenes), 0) + 1, false)`);
+  req.flash('ok', `Orden ${o.numero} eliminada.`);
+  res.redirect('/ordenes');
 });
 
 router.post('/ordenes/:id/servicios/:sid/eliminar', async (req, res) => {

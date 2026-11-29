@@ -555,3 +555,8 @@ section[id^="sec-"], #presupuesto { scroll-margin-top: 12px; }
 @keyframes resaltar { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .resaltar { animation: resaltar 1.4s ease-out; }
 .linea-mo .rep-edit .sel-cat { flex: 0 0 100%; max-width: 240px; }
+.card-peligro { border-color: #f3c9c9; }
+.card-peligro summary { cursor: pointer; color: #b42318; font-weight: 700; }
+.card-peligro details[open] summary { margin-bottom: .5rem; }
+.btn-peligro { background: #b42318; border-color: #b42318; color: #fff; }
+.btn-peligro:hover { background: #912018; }

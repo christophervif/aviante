@@ -391,6 +391,21 @@
         </details>
       <% }) %>
     </section>
+
+    <% if (user && user.rol === 'admin') { %>
+      <!-- Eliminar orden (pruebas o errores) -->
+      <section class="card card-peligro" id="eliminar">
+        <details>
+          <summary>Eliminar esta orden</summary>
+          <p class="small muted">Se borra la orden con sus trabajos, repuestos, fotos, notas e informes, y su carpeta en OneDrive si está conectado. El cliente y el motor se quedan registrados. <b>No se puede deshacer.</b></p>
+          <p class="small muted">Si es la última orden creada, su número queda libre y la siguiente orden lo vuelve a usar.</p>
+          <form method="post" action="/ordenes/<%= o.id %>/eliminar" class="form" data-confirmar="¿Eliminar definitivamente la orden <%= o.numero %>?">
+            <label><span>Escribe <b><%= o.numero %></b> para confirmar</span><input type="text" name="confirmar" autocomplete="off" autocapitalize="characters" placeholder="<%= o.numero %>" required></label>
+            <button class="btn btn-peligro" type="submit">Eliminar orden <%= o.numero %></button>
+          </form>
+        </details>
+      </section>
+    <% } %>
   </aside>
 </div>
 <%- include('../partials/foot') %>
