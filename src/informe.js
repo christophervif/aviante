@@ -117,7 +117,7 @@ async function generarPDF(o, contenido) {
 
   /* ---------- Textos ---------- */
   if (contenido.resumen) { titulo('Resumen'); parrafo(contenido.resumen, { size: 10.5 }); }
-  titulo('Servicio solicitado'); parrafo(contenido.problema || '—');
+  titulo('Problema / servicio solicitado'); parrafo(contenido.problema || '—');
   if (contenido.diagnostico) { titulo('Diagnóstico'); parrafo(contenido.diagnostico); }
 
   const pasos = o.servicios.flatMap((s) => (s.pasos || []).map((p) => ({ ...p, servicio: s.descripcion }))).filter((p) => p.hecho_en);

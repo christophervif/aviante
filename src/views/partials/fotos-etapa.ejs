@@ -1,26 +1,32 @@
-<%# params: fotos (de una etapa), token. Miniatura a la izquierda, descripción y comentarios a la derecha; clic = ver en grande %>
-<div class="fotos-etapa">
-  <% fotos.forEach(f => { const src = '/t/' + token + '/fotos/' + f.id; const conTexto = (f.anotaciones || []).filter(m => m.texto); %>
-    <div class="foto-fila">
-      <button type="button" class="foto-mini" aria-label="Ver foto en grande"
-              data-foto-grande data-src="<%= src %>" data-ancho="<%= f.ancho %>" data-alto="<%= f.alto %>"
-              data-marcas="<%= JSON.stringify((f.anotaciones || []).map(m => ({ cx: m.cx, cy: m.cy, rx: m.rx, ry: m.ry, texto: m.texto || '' }))) %>"
-              data-desc="<%= f.descripcion || '' %>" data-etapa="<%= h.etapaLabel(f.etapa) %>">
-        <%- include('foto', { f, src }) %>
+<%# params: fotos (de una etapa), token, grupo. Cuadrícula de miniaturas; clic = ver en grande con sus comentarios %>
+<% if (fotos.length) { %>
+<div class="fotos-grid">
+  <% fotos.forEach(f => {
+       const src = '/t/' + token + '/fotos/' + f.id;
+       const marcas = (f.anotaciones || []).map(m => ({ cx: m.cx, cy: m.cy, rx: m.rx, ry: m.ry, texto: m.texto || '' }));
+       const comentarios = marcas.map((m, i) => m.texto ? (i + 1) + '. ' + m.texto : '').filter(Boolean);
+       const t = Math.max(f.ancho, f.alto) * 0.075; %>
+    <button type="button" class="foto-tile" aria-label="Ver foto en grande<%= f.descripcion ? ': ' + f.descripcion : '' %>"
+            data-foto-grande data-grupo="<%= grupo %>" data-src="<%= src %>" data-ancho="<%= f.ancho %>" data-alto="<%= f.alto %>"
+            data-marcas="<%= JSON.stringify(marcas) %>" data-desc="<%= f.descripcion || '' %>" data-etapa="<%= h.etapaLabel(f.etapa) %>">
+      <span class="tile-img">
+        <img src="<%= src %>" alt="" loading="lazy">
+        <svg viewBox="0 0 <%= f.ancho %> <%= f.alto %>" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <% marcas.forEach((m, i) => { %>
+            <ellipse cx="<%= m.cx %>" cy="<%= m.cy %>" rx="<%= m.rx %>" ry="<%= m.ry %>" class="marca-elipse"/>
+            <text x="<%= m.cx + m.rx * 0.72 %>" y="<%= m.cy - m.ry * 0.72 %>" font-size="<%= t %>" class="marca-num"><%= i + 1 %></text>
+          <% }) %>
+        </svg>
         <span class="foto-lupa" aria-hidden="true">⤢</span>
-      </button>
-      <div class="foto-texto">
-        <% if (f.descripcion) { %><div class="foto-desc"><%= f.descripcion %></div><% } %>
-        <% if (conTexto.length) { %>
-          <ol class="marcas-lista">
-            <% (f.anotaciones || []).forEach((m, i) => { if (!m.texto) return; %>
-              <li><span class="marca-n marca-n-sm"><%= i + 1 %></span><span><%= m.texto %></span></li>
-            <% }) %>
-          </ol>
-        <% } else if (!f.descripcion) { %>
-          <div class="muted small">Toca la foto para verla en grande.</div>
-        <% } %>
-      </div>
-    </div>
+        <% if (comentarios.length) { %><span class="tile-cuenta" aria-hidden="true"><%= comentarios.length %></span><% } %>
+      </span>
+      <% if (f.descripcion || comentarios.length) { %>
+        <span class="tile-texto">
+          <% if (f.descripcion) { %><span class="tile-desc"><%= f.descripcion %></span><% } %>
+          <% if (comentarios.length) { %><span class="tile-coment"><%= comentarios.join(' · ') %></span><% } %>
+        </span>
+      <% } %>
+    </button>
   <% }) %>
 </div>
+<% } %>

@@ -499,16 +499,7 @@ textarea.mejorado { border-color: var(--accent); background: #F3FBF8; }
 
 /* ---------- Página del cliente: secciones por etapa ---------- */
 .pub-seccion { font-size: .78rem; text-transform: uppercase; letter-spacing: .16em; color: var(--navy); margin-bottom: .7rem; }
-.fotos-etapa { display: grid; gap: .8rem; margin-top: .6rem; }
-.fotos-etapa:empty { display: none; }
-.foto-fila { display: grid; grid-template-columns: 132px 1fr; gap: .9rem; align-items: start; }
-@media (min-width: 560px) { .foto-fila { grid-template-columns: 170px 1fr; } }
-.foto-mini { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 9px; }
-.foto-mini .foto { border-radius: 9px; }
-.foto-mini:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .foto-lupa { position: absolute; right: 6px; bottom: 6px; width: 26px; height: 26px; border-radius: 7px; background: rgba(10, 39, 64, .75); color: #fff; display: grid; place-items: center; font-size: .9rem; }
-.foto-texto { min-width: 0; display: grid; gap: .35rem; }
-.foto-desc { font-weight: 700; }
 .marcas-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: .35rem; }
 .marcas-lista li { display: grid; grid-template-columns: auto 1fr; gap: .5rem; align-items: start; }
 .marca-n-sm { width: 22px; height: 22px; border-width: 2px; font-size: .75rem; margin-top: 0; }
@@ -528,27 +519,10 @@ textarea.mejorado { border-color: var(--accent); background: #F3FBF8; }
 
 /* Visor de fotos */
 body.sin-scroll { overflow: hidden; }
-.visor { position: fixed; inset: 0; z-index: 50; background: rgba(5, 15, 24, .94); display: grid; place-items: center; padding: 3.2rem .8rem 1rem; overflow-y: auto; }
-.visor[hidden] { display: none; }
-.visor-cuerpo { width: 100%; max-width: 1100px; display: grid; gap: 1rem; justify-items: center; }
-.visor-foto { position: relative; width: min(100%, calc(72vh * var(--ratio, 1.33))); background: #000; border-radius: 8px; overflow: hidden; }
-.visor-foto img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.visor-foto svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.visor-info { width: min(100%, 640px); color: #fff; display: grid; gap: .4rem; }
-.visor-desc { font-weight: 700; font-size: 1.05rem; }
-.visor-info .marca-n { background: #fff; }
-.visor-pos { color: rgba(255,255,255,.6); }
-.visor-cerrar { position: fixed; top: .6rem; right: .7rem; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 1.8rem; line-height: 1; cursor: pointer; }
-.visor-nav { position: fixed; top: 45%; width: 44px; height: 64px; border: 0; border-radius: 10px; background: rgba(255,255,255,.12); color: #fff; font-size: 2rem; cursor: pointer; }
-.visor-ant { left: .4rem; }
-.visor-sig { right: .4rem; }
-.visor-nav[hidden] { display: none; }
-@media (max-width: 600px) { .visor-nav { top: auto; bottom: .8rem; } }
 .escenarios-int { margin: .2rem 0 .7rem; }
 .escenarios-int .esc-monto { font-size: 1.1rem; }
 .sel-cat { width: auto; min-height: 34px; padding: .25rem .4rem; font-size: .8rem; max-width: 130px; }
 .linea-mo .rep-edit { flex-wrap: wrap; }
-.visor { background: rgba(5, 15, 24, .97); }
 .pasos a.paso-link { color: inherit; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .pasos a.paso-link::after { content: " ›"; color: var(--accent); font-weight: 700; text-decoration: none; display: inline-block; }
 section[id^="sec-"], #presupuesto { scroll-margin-top: 12px; }
@@ -560,3 +534,81 @@ section[id^="sec-"], #presupuesto { scroll-margin-top: 12px; }
 .card-peligro details[open] summary { margin-bottom: .5rem; }
 .btn-peligro { background: #b42318; border-color: #b42318; color: #fff; }
 .btn-peligro:hover { background: #912018; }
+
+/* ---------- Página del cliente: pestañas del proceso ---------- */
+.proceso .tabs { overflow-x: auto; scrollbar-width: none; gap: 0; margin: .2rem -.1rem .9rem; }
+.proceso .tabs::-webkit-scrollbar { display: none; }
+.proceso .tab { flex: 0 0 auto; background: none; border: 0; border-bottom: 3px solid transparent; font: inherit; font-weight: 700; color: var(--muted); padding: .6rem .85rem; cursor: pointer; display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+.proceso .tab.activo { color: var(--navy); border-bottom-color: var(--accent); }
+.proceso .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.tab-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--line); color: var(--ink); font-size: .72rem; display: inline-grid; place-items: center; }
+.tab.activo .tab-n { background: var(--accent); color: #fff; }
+.tab-corto { display: none; }
+@media (max-width: 480px) { .tab-largo { display: none; } .tab-corto { display: inline; } .proceso .tab { padding: .55rem .6rem; } }
+.tab-panel > p:first-child { margin-top: 0; }
+.txt-panel { white-space: pre-line; }
+.tab-ayuda { margin: .6rem 0 0; }
+
+/* Cuadrícula de fotos (miniaturas un poco más anchas que altas) */
+.fotos-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin-top: .7rem; }
+@media (min-width: 560px) { .fotos-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .fotos-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.foto-tile { display: grid; gap: .35rem; align-content: start; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: zoom-in; min-width: 0; }
+.foto-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
+.tile-img { position: relative; display: block; aspect-ratio: 5 / 4; border-radius: 10px; overflow: hidden; background: #e9edf1; }
+.tile-img img, .tile-img svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tile-img img { object-fit: cover; transition: transform .25s ease; }
+.foto-tile:hover .tile-img img { transform: scale(1.03); }
+.tile-img svg { overflow: hidden; }
+.tile-img .marca-elipse { stroke-width: 2.5; }
+.tile-cuenta { position: absolute; left: 6px; top: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #ff1f1f; color: #fff; font-size: .72rem; font-weight: 800; display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.tile-texto { display: grid; gap: .1rem; min-width: 0; }
+.tile-desc { font-weight: 700; font-size: .88rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tile-coment { font-size: .78rem; color: var(--muted); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Garantía en el presupuesto */
+.garantia-box { display: grid; grid-template-columns: 30px 1fr; gap: .7rem; align-items: start; margin-top: .9rem; padding: .8rem .9rem; border-radius: 12px; background: #e9f8f2; border: 1px solid #bfe9d8; }
+.garantia-box svg { width: 28px; height: 28px; color: var(--accent); }
+.garantia-tit { font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #0a7a58; margin-bottom: .1rem; }
+
+/* ---------- Visor de fotos ---------- */
+.visor { position: fixed; inset: 0; z-index: 50; background: #071119; color: #fff; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; }
+.visor[hidden] { display: none; }
+.visor-barra { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .6rem .7rem .4rem 1rem; }
+.visor-etapa { font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.visor-pos { font-size: .85rem; color: rgba(255,255,255,.65); }
+.visor-cerrar { width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.12); color: #fff; font-size: 1.8rem; line-height: 1; cursor: pointer; flex: 0 0 auto; }
+.visor-cerrar:hover { background: rgba(255,255,255,.22); }
+.visor-cuerpo { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.visor-escena { position: relative; min-height: 0; display: grid; place-items: center; padding: 0 .5rem; }
+.visor-foto { position: relative; overflow: hidden; border-radius: 8px; background: #000; cursor: zoom-in; touch-action: none; }
+.visor-foto.acercado { cursor: zoom-out; }
+.visor-zoom { position: absolute; inset: 0; transition: transform .2s ease; }
+.visor-zoom img, .visor-zoom svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.visor-zoom svg { overflow: visible; }
+.visor .marca-elipse { transition: stroke-width .15s; }
+.visor .marca-activa { stroke-width: 7; }
+.visor-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: 10px; background: rgba(0,0,0,.45); color: #fff; font-size: 2rem; cursor: pointer; }
+.visor-nav:hover { background: rgba(0,0,0,.7); }
+.visor-ant { left: .6rem; }
+.visor-sig { right: .6rem; }
+.visor-nav[hidden] { display: none; }
+.visor-info { padding: .8rem 1rem .4rem; display: grid; gap: .45rem; align-content: start; max-height: 30vh; overflow-y: auto; }
+.visor-info.sin-texto .visor-ayuda { margin-top: 0; }
+.visor-desc { font-weight: 700; font-size: 1.05rem; }
+.visor-desc[hidden] { display: none; }
+.visor-marcas li { padding: .15rem 0; }
+.visor-info .marca-n { background: #fff; }
+.visor-ayuda { font-size: .78rem; color: rgba(255,255,255,.5); }
+.visor-tira { display: flex; gap: .4rem; overflow-x: auto; padding: .5rem .8rem .8rem; scrollbar-width: thin; justify-content: safe center; }
+.visor-tira[hidden] { display: none; }
+.visor-tira button { flex: 0 0 auto; width: 64px; height: 48px; padding: 0; border: 2px solid transparent; border-radius: 7px; overflow: hidden; background: #222; cursor: pointer; opacity: .55; }
+.visor-tira button.activo { border-color: var(--accent); opacity: 1; }
+.visor-tira img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (min-width: 900px) {
+  .visor-cuerpo { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(0, 1fr); }
+  .visor-escena { padding: 0 .5rem 0 1rem; }
+  .visor-info { max-height: none; height: 100%; padding: 1rem 1.2rem; border-left: 1px solid rgba(255,255,255,.08); }
+  .visor-desc { font-size: 1.15rem; }
+}
+@media (max-width: 600px) { .visor-nav { width: 38px; height: 52px; font-size: 1.6rem; } .visor-ant { left: .25rem; } .visor-sig { right: .25rem; } }

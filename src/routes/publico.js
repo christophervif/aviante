@@ -2,6 +2,7 @@
 const express = require('express');
 const Ordenes = require('../ordenes');
 const db = require('../db');
+const config = require('../config');
 
 const router = express.Router();
 
@@ -15,7 +16,8 @@ router.get('/t/:token', async (req, res) => {
   o.informePublico = !!(inf && inf.publico);
   res.set('X-Robots-Tag', 'noindex');
   const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
-  res.render('publico', { o, base, mostrarPrecios: process.env.PUBLICO_MOSTRAR_PRECIOS !== 'false' });
+  const garantia = await config.ajuste('texto_garantia', '');
+  res.render('publico', { o, base, garantia, mostrarPrecios: process.env.PUBLICO_MOSTRAR_PRECIOS !== 'false' });
 });
 
 // El cliente aprueba o no el presupuesto desde su enlace
