@@ -163,11 +163,11 @@ async function generarPDF(o, contenido) {
       } catch (e) {
         doc.rect(x, y, iw, ih).fill(C.niebla);
       }
-      // Marcas: círculos rojos (solo borde) y su número
+      // Marcas: recuadros rojos (solo borde) y su número
       (f.anotaciones || []).forEach((m, i) => {
-        doc.save().lineWidth(2.2).strokeColor(C.rojo).ellipse(x + m.cx * escala, y + m.cy * escala, m.rx * escala, m.ry * escala).stroke().restore();
-        const bx = x + (m.cx + m.rx * 0.72) * escala;
-        const by = y + (m.cy - m.ry * 0.72) * escala;
+        doc.save().lineWidth(2.2).strokeColor(C.rojo).rect(x + (m.cx - m.rx) * escala, y + (m.cy - m.ry) * escala, m.rx * 2 * escala, m.ry * 2 * escala).stroke().restore();
+        const bx = Math.min(x + (m.cx + m.rx) * escala, x + iw - 7);
+        const by = Math.max(y + (m.cy - m.ry) * escala, y + 7);
         doc.circle(bx, by, 7).fillAndStroke('#FFFFFF', C.rojo);
         doc.fillColor(C.rojo).font('Helvetica-Bold').fontSize(8).text(String(i + 1), bx - 7, by - 3.6, { width: 14, align: 'center' });
       });

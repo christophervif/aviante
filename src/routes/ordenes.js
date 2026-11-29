@@ -228,12 +228,21 @@ router.post('/ordenes/:id/estado', async (req, res) => {
   const o = await cargar(req, res);
   if (!o) return;
   const nuevo = req.body.estado;
-  if (!h.ESTADO[nuevo] || nuevo === o.estado) return res.redirect(`/ordenes/${o.id}`);
+  const comentario = txt(req.body.comentario);
+  if (!h.ESTADO[nuevo]) return res.redirect(`/ordenes/${o.id}`);
+  if (nuevo === o.estado) {
+    // Mismo estado: si escribió un comentario, se envía igual al cliente
+    if (comentario) {
+      await Ordenes.nota(o.id, req.session.user.id, comentario, { tipo: 'nota', visible: true });
+      await Ordenes.tocar(o.id);
+      req.flash('ok', 'Comentario publicado: el cliente lo ve en su enlace.');
+    }
+    return res.redirect(`/ordenes/${o.id}`);
+  }
   await db.query(
     `UPDATE ordenes SET estado = $2, actualizado_en = now(),
        fecha_entrega = CASE WHEN $2 = 'entregado' THEN now() ELSE NULL END
      WHERE id = $1`, [o.id, nuevo]);
-  const comentario = txt(req.body.comentario);
   await Ordenes.nota(o.id, req.session.user.id,
     `${h.estadoLabel(o.estado)} → ${h.estadoLabel(nuevo)}${comentario ? ' · ' + comentario : ''}`,
     { tipo: 'estado', visible: true });

@@ -156,10 +156,10 @@ async function fotoMarcada(f) {
   let elipses = '';
   let numeros = '';
   (f.anotaciones || []).forEach((m, i) => {
-    elipses += `<ellipse cx="${m.cx}" cy="${m.cy}" rx="${m.rx}" ry="${m.ry}" fill="none" stroke="#FF1F1F" stroke-width="${sw}"/>`;
+    elipses += `<rect x="${m.cx - m.rx}" y="${m.cy - m.ry}" width="${m.rx * 2}" height="${m.ry * 2}" fill="none" stroke="#FF1F1F" stroke-width="${sw}"/>`;
     const txt = String(i + 1);
-    const x0 = m.cx + m.rx * 0.72 - (txt.length * t * 0.75) / 2;
-    const y0 = m.cy - m.ry * 0.72 - t / 2;
+    const x0 = Math.min(m.cx + m.rx, W - t * 0.6) - (txt.length * t * 0.75) / 2;
+    const y0 = Math.max(m.cy - m.ry, t * 0.6) - t / 2;
     const d = txt.split('').map((c, k) => digitoSVG(c, x0 + k * t * 0.75, y0, t)).join(' ');
     numeros += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${sw * 2.6}" stroke-linecap="round"/>` +
                `<path d="${d}" fill="none" stroke="#FF1F1F" stroke-width="${sw * 1.3}" stroke-linecap="round"/>`;

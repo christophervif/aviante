@@ -1,5 +1,5 @@
 // Fotos del proceso: se guardan en la base de datos (ya comprimidas por el navegador)
-// y las marcas (círculos + comentarios) se guardan aparte, como datos, sin tocar la imagen original.
+// y las marcas (recuadros + comentarios) se guardan aparte, como datos, sin tocar la imagen original.
 const express = require('express');
 const db = require('../db');
 const h = require('../helpers');
@@ -92,7 +92,9 @@ router.post('/fotos/:id', async (req, res) => {
     `UPDATE orden_fotos SET anotaciones = $2, descripcion = $3, etapa = $4, visible_cliente = $5 WHERE id = $1`,
     [f.id, JSON.stringify(marcas), String(b.descripcion || '').trim().slice(0, 1000) || null,
       ETAPAS.includes(b.etapa) ? b.etapa : f.etapa, b.visible_cliente !== false]);
+  // OneDrive: con marcas se sube la versión marcada; si solo cambió la descripción, se actualiza su texto
   if (marcas.length) await nube.encolar('foto_marcada', f.id);
+  else if (String(b.descripcion || '').trim() !== String(f.descripcion || '')) await nube.encolar('foto', f.id);
   res.json({ ok: true, marcas: marcas.length });
 });
 

@@ -616,3 +616,9 @@ section[id^="sec-"], #presupuesto { scroll-margin-top: 12px; }
 .foto-tit { font-weight: 700; font-size: 1rem; }
 .foto-item .marcas-lista { gap: .4rem; }
 .foto-item .marcas-lista li { gap: .55rem; font-size: .93rem; line-height: 1.4; }
+
+/* Mensaje del taller en la página del cliente */
+.msj-taller { margin-top: .9rem; padding: .75rem .9rem; border-radius: 12px; background: #eef5fb; border: 1px solid #cfe1f0; }
+.msj-tit { font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--navy); margin-bottom: .2rem; }
+.msj-tit span { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.msj-txt { white-space: pre-line; }

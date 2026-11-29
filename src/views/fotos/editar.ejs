@@ -14,9 +14,9 @@
   <div class="dos-col">
     <div class="col-principal">
       <div class="herramientas">
-        <button type="button" class="btn btn-sm herr activo" id="modo-dibujar" aria-pressed="true">◯ Marcar</button>
+        <button type="button" class="btn btn-sm herr activo" id="modo-dibujar" aria-pressed="true">▢ Marcar</button>
         <button type="button" class="btn btn-sm" id="deshacer">↶ Deshacer</button>
-        <span class="muted small" id="ayuda">Arrastra sobre la foto para encerrar en un círculo rojo.</span>
+        <span class="muted small" id="ayuda">Arrastra sobre la foto para encerrar en un recuadro rojo.</span>
         <span class="estado-guardado small" id="guardado"></span>
       </div>
       <div class="foto foto-grande" style="aspect-ratio: <%= f.ancho %> / <%= f.alto %>; width: min(100%, calc(78vh * <%= (f.ancho / f.alto).toFixed(4) %>))">

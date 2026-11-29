@@ -56,7 +56,7 @@
             <% h.ESTADOS.forEach(e => { %><option value="<%= e.key %>" <%= e.key === o.estado ? 'selected' : '' %>><%= e.label %></option><% }) %>
           </select>
         </label>
-        <label>Comentario para el cliente <span class="muted small">(opcional)</span><input name="comentario" placeholder="Ej: falta el repuesto, llega el jueves"></label>
+        <label>Comentario para el cliente <span class="muted small">(opcional · lo ve en su enlace)</span><input name="comentario" placeholder="Ej: falta el repuesto, llega el jueves"></label>
         <button class="btn btn-accent" type="submit">Actualizar</button>
       </form>
       <div class="progreso">

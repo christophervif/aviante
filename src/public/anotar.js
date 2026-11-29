@@ -1,4 +1,5 @@
-// Editor de marcas sobre una foto: círculos rojos (solo borde) numerados, cada uno con su comentario.
+// Editor de marcas sobre una foto: recuadros rojos (solo borde) numerados, cada uno con su comentario.
+// Después de cada marca se desactiva el marcado (para no hacer otra por error): se vuelve a activar con «Marcar».
 // Las marcas se guardan en coordenadas de la imagen original y se guardan solas al cambiar.
 (function () {
   'use strict';
@@ -91,8 +92,8 @@
     svg.innerHTML = '';
     marcas.forEach((m, i) => {
       const g = el('g', { 'data-i': i, class: i === seleccion ? 'sel' : '' });
-      g.appendChild(el('ellipse', { cx: m.cx, cy: m.cy, rx: m.rx, ry: m.ry, class: 'marca-elipse' }));
-      const t = el('text', { x: m.cx + m.rx * 0.72, y: m.cy - m.ry * 0.72, 'font-size': tamTexto, class: 'marca-num' });
+      g.appendChild(el('rect', { x: m.cx - m.rx, y: m.cy - m.ry, width: m.rx * 2, height: m.ry * 2, class: 'marca-elipse' }));
+      const t = el('text', { x: Math.min(m.cx + m.rx, W - tamTexto * 0.6), y: Math.max(m.cy - m.ry, tamTexto * 0.6), 'font-size': tamTexto, class: 'marca-num' });
       t.textContent = i + 1;
       g.appendChild(t);
       svg.appendChild(g);
@@ -172,8 +173,8 @@
   function marcaEn(p) {
     for (let i = marcas.length - 1; i >= 0; i--) {
       const m = marcas[i];
-      const d = ((p.x - m.cx) / m.rx) ** 2 + ((p.y - m.cy) / m.ry) ** 2;
-      if (d <= 1.25) return i;
+      const hol = minimo * 1.5; // un poco de margen alrededor del recuadro
+      if (Math.abs(p.x - m.cx) <= m.rx + hol && Math.abs(p.y - m.cy) <= m.ry + hol) return i;
     }
     return -1;
   }
@@ -186,21 +187,23 @@
     ev.preventDefault();
     svg.setPointerCapture(ev.pointerId);
     inicio = punto(ev);
-    temporal = el('ellipse', { cx: inicio.x, cy: inicio.y, rx: 0, ry: 0, class: 'marca-elipse marca-temp' });
+    temporal = el('rect', { x: inicio.x, y: inicio.y, width: 0, height: 0, class: 'marca-elipse marca-temp' });
     svg.appendChild(temporal);
   });
 
   svg.addEventListener('pointermove', (ev) => {
     if (!inicio || !temporal) return;
     const p = punto(ev);
-    temporal.setAttribute('cx', (inicio.x + p.x) / 2);
-    temporal.setAttribute('cy', (inicio.y + p.y) / 2);
-    temporal.setAttribute('rx', Math.abs(p.x - inicio.x) / 2);
-    temporal.setAttribute('ry', Math.abs(p.y - inicio.y) / 2);
+    temporal.setAttribute('x', Math.min(inicio.x, p.x));
+    temporal.setAttribute('y', Math.min(inicio.y, p.y));
+    temporal.setAttribute('width', Math.abs(p.x - inicio.x));
+    temporal.setAttribute('height', Math.abs(p.y - inicio.y));
   });
 
+  let ignorarClick = false;
   function terminar(ev) {
     if (!inicio) return;
+    ignorarClick = true; // el «click» que sigue a este gesto ya está atendido
     const p = punto(ev);
     const dx = Math.abs(p.x - inicio.x);
     const dy = Math.abs(p.y - inicio.y);
@@ -222,11 +225,21 @@
         texto: '',
       });
       seleccion = marcas.length - 1;
+      ponerModo(false); // una marca a la vez: evita marcas por error
       pintar(); pintarLista(seleccion); guardar();
     }
     inicio = null;
   }
   svg.addEventListener('pointerup', terminar);
+  // Con el marcado desactivado, un toque sobre una marca la selecciona para escribir su comentario
+  svg.addEventListener('click', (ev) => {
+    if (ignorarClick) { ignorarClick = false; return; }
+    if (dibujando) return;
+    const i = marcaEn(punto(ev));
+    if (i < 0) return;
+    seleccion = i;
+    pintar(); marcarSel(); editarComentario(i);
+  });
   svg.addEventListener('pointercancel', () => { if (temporal) temporal.remove(); temporal = null; inicio = null; });
 
   /* ---------- Herramientas ---------- */
@@ -236,8 +249,8 @@
     btnModo.setAttribute('aria-pressed', on);
     svg.classList.toggle('dibujando', on);
     ayuda.textContent = on
-      ? 'Arrastra sobre la foto para encerrar en un círculo rojo.'
-      : 'Marcado desactivado: puedes desplazarte y hacer zoom.';
+      ? 'Arrastra sobre la foto para encerrar en un recuadro rojo.'
+      : (marcas.length ? 'Toca «Marcar» para agregar otra marca. Toca una marca para editar su comentario.' : 'Toca «Marcar» para encerrar algo en un recuadro rojo.');
   }
   btnModo.addEventListener('click', () => ponerModo(!dibujando));
 
@@ -260,7 +273,7 @@
     e.addEventListener(e.tagName === 'TEXTAREA' ? 'input' : 'change', guardar);
   });
 
-  ponerModo(true);
+  ponerModo(marcas.length === 0); // si la foto ya tiene marcas, empieza sin marcar
   pintar();
   pintarLista();
 })();

@@ -111,13 +111,13 @@
     svg.innerHTML = '';
     const t = Math.max(W, H) * 0.04;
     marcas.forEach((m, k) => {
-      const e = document.createElementNS(NS, 'ellipse');
-      e.setAttribute('cx', m.cx); e.setAttribute('cy', m.cy); e.setAttribute('rx', m.rx); e.setAttribute('ry', m.ry);
+      const e = document.createElementNS(NS, 'rect');
+      e.setAttribute('x', m.cx - m.rx); e.setAttribute('y', m.cy - m.ry); e.setAttribute('width', m.rx * 2); e.setAttribute('height', m.ry * 2);
       e.setAttribute('class', 'marca-elipse');
       e.dataset.k = k;
       svg.appendChild(e);
       const n = document.createElementNS(NS, 'text');
-      n.setAttribute('x', m.cx + m.rx * 0.72); n.setAttribute('y', m.cy - m.ry * 0.72);
+      n.setAttribute('x', Math.min(m.cx + m.rx, W - t * 0.6)); n.setAttribute('y', Math.max(m.cy - m.ry, t * 0.6));
       n.setAttribute('font-size', t); n.setAttribute('class', 'marca-num');
       n.textContent = k + 1;
       svg.appendChild(n);

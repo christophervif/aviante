@@ -58,6 +58,15 @@
         <% }) %>
       </ol>
     <% } %>
+    <% // Último mensaje escrito por el taller (comentario al cambiar estado o comentario suelto)
+       const msj = o.notas.map(n => ({ n, t: n.tipo === 'nota' ? n.texto : (n.tipo === 'estado' && n.texto.includes(' · ') ? n.texto.split(' · ').slice(1).join(' · ') : '') }))
+         .filter(x => x.t).sort((a, b) => new Date(b.n.creado_en) - new Date(a.n.creado_en))[0]; %>
+    <% if (msj) { %>
+      <div class="msj-taller">
+        <div class="msj-tit">Mensaje del taller <span>· <%= h.fecha(msj.n.creado_en, true) %></span></div>
+        <div class="msj-txt"><%= msj.t %></div>
+      </div>
+    <% } %>
     <% if (o.fecha_estimada && !['entregado','cancelado'].includes(o.estado)) { %>
       <p>Entrega estimada: <b><%= h.dia(o.fecha_estimada) %></b></p>
     <% } %>
