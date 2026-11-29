@@ -1,15 +1,14 @@
-<%# params: fotos (de una etapa), token, grupo. Cuadrícula de miniaturas; clic = ver en grande con sus comentarios %>
+<%# params: fotos (de una etapa), token, grupo. Galería: fotos grandes con sus comentarios debajo; clic = ver en grande %>
 <% if (fotos.length) { %>
 <div class="fotos-grid">
   <% fotos.forEach(f => {
        const src = '/t/' + token + '/fotos/' + f.id;
        const marcas = (f.anotaciones || []).map(m => ({ cx: m.cx, cy: m.cy, rx: m.rx, ry: m.ry, texto: m.texto || '' }));
-       const comentarios = marcas.map((m, i) => m.texto ? (i + 1) + '. ' + m.texto : '').filter(Boolean);
        const t = Math.max(f.ancho, f.alto) * 0.075; %>
-    <button type="button" class="foto-tile" aria-label="Ver foto en grande<%= f.descripcion ? ': ' + f.descripcion : '' %>"
-            data-foto-grande data-grupo="<%= grupo %>" data-src="<%= src %>" data-ancho="<%= f.ancho %>" data-alto="<%= f.alto %>"
-            data-marcas="<%= JSON.stringify(marcas) %>" data-desc="<%= f.descripcion || '' %>" data-etapa="<%= h.etapaLabel(f.etapa) %>">
-      <span class="tile-img">
+    <figure class="foto-item">
+      <button type="button" class="foto-tile" aria-label="Ver foto en grande<%= f.descripcion ? ': ' + f.descripcion : '' %>"
+              data-foto-grande data-grupo="<%= grupo %>" data-src="<%= src %>" data-ancho="<%= f.ancho %>" data-alto="<%= f.alto %>"
+              data-marcas="<%= JSON.stringify(marcas) %>" data-desc="<%= f.descripcion || '' %>" data-etapa="<%= h.etapaLabel(f.etapa) %>">
         <img src="<%= src %>" alt="" loading="lazy">
         <svg viewBox="0 0 <%= f.ancho %> <%= f.alto %>" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <% marcas.forEach((m, i) => { %>
@@ -18,15 +17,20 @@
           <% }) %>
         </svg>
         <span class="foto-lupa" aria-hidden="true">⤢</span>
-        <% if (comentarios.length) { %><span class="tile-cuenta" aria-hidden="true"><%= comentarios.length %></span><% } %>
-      </span>
-      <% if (f.descripcion || comentarios.length) { %>
-        <span class="tile-texto">
-          <% if (f.descripcion) { %><span class="tile-desc"><%= f.descripcion %></span><% } %>
-          <% if (comentarios.length) { %><span class="tile-coment"><%= comentarios.join(' · ') %></span><% } %>
-        </span>
+      </button>
+      <% if (f.descripcion || marcas.some(m => m.texto)) { %>
+        <figcaption>
+          <% if (f.descripcion) { %><div class="foto-tit"><%= f.descripcion %></div><% } %>
+          <% if (marcas.some(m => m.texto)) { %>
+            <ol class="marcas-lista">
+              <% marcas.forEach((m, i) => { if (!m.texto) return; %>
+                <li><span class="marca-n marca-n-sm"><%= i + 1 %></span><span><%= m.texto %></span></li>
+              <% }) %>
+            </ol>
+          <% } %>
+        </figcaption>
       <% } %>
-    </button>
+    </figure>
   <% }) %>
 </div>
 <% } %>
