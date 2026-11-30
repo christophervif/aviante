@@ -124,6 +124,7 @@ router.get('/ordenes/:id/informe.pdf', async (req, res) => {
   inf = await Informe.alDia(inf);
   const num = 'OS-' + String(inf.orden_id).padStart(4, '0');
   res.set('Content-Type', 'application/pdf');
+  res.set('Cache-Control', 'no-store'); // siempre la versión más nueva
   res.set('Content-Disposition', `${req.query.descargar ? 'attachment' : 'inline'}; filename="Informe-tecnico-${num}.pdf"`);
   res.send(inf.pdf);
 });

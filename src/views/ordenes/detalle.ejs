@@ -105,6 +105,12 @@
                 <span class="tag tag-cat-<%= s.categoria %>"><%= h.categoriaLabel(s.categoria) %></span>
                 <div><b><%= s.descripcion %></b><% if (s.horas && s.tarifa_hora === null) { %> <span class="muted small">· <%= h.horas(s.horas) %> estimadas</span><% } %></div>
                 <% if (nRep) { %><div class="muted small">Incluye <%= nRep %> repuesto<%= nRep === 1 ? '' : 's' %></div><% } %>
+                <% if (s.precio_catalogo !== undefined) { %>
+                  <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>/precio-catalogo" class="aviso-catalogo">
+                    <span>El catálogo ahora dice <b><%= h.dinero(s.precio_catalogo) %></b></span>
+                    <button class="btn btn-sm" type="submit">Usar ese precio</button>
+                  </form>
+                <% } %>
               </div>
               <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>" class="rep-edit">
                 <select name="categoria" class="sel-cat" aria-label="Tipo de trabajo" title="Tipo (el diagnóstico se descuenta al aprobar)">

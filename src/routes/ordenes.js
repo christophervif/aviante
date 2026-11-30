@@ -355,6 +355,26 @@ router.post('/ordenes/:id/servicios/:sid', async (req, res) => {
   res.redirect(`/ordenes/${o.id}#servicios`);
 });
 
+// Actualizar una línea con el precio actual del catálogo
+router.post('/ordenes/:id/servicios/:sid/precio-catalogo', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const linea = o.servicios.find((x) => x.id === (parseInt(req.params.sid, 10) || 0));
+  if (linea && linea.catalogo_id && !linea.es_credito) {
+    const cat = await db.one('SELECT * FROM catalogo_servicios WHERE id = $1', [linea.catalogo_id]);
+    if (cat) {
+      const v = await Ordenes.valorCatalogo(cat, await Ordenes.trabajosDe(cat), o.equipo_tipo);
+      await db.query('UPDATE orden_servicios SET horas = $3, tarifa_hora = $4, precio_unit = $5, cantidad = 1 WHERE id = $1 AND orden_id = $2',
+        [linea.id, o.id, v.horas, v.tarifa, v.precio]);
+      await Ordenes.actualizarCreditoDiagnostico(o.id);
+      await Ordenes.tocar(o.id);
+      await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
+      req.flash('ok', `Precio actualizado: ${h.dinero(v.precio)}.`);
+    }
+  }
+  res.redirect(`/ordenes/${o.id}#servicios`);
+});
+
 // Eliminar una orden completa (solo administrador). Pide escribir el número para evitar errores.
 router.post('/ordenes/:id/eliminar', requireAdmin, async (req, res) => {
   const o = await cargar(req, res);

@@ -89,6 +89,17 @@ async function cargarDetalle(o) {
   o.numero = h.numeroOrden(o.id);
   o.equipo = { tipo: o.equipo_tipo, marca: o.equipo_marca, modelo: o.equipo_modelo, placa: o.equipo_placa, anio: o.equipo_anio };
   o.horasTotal = servicios.reduce((t, x) => t + (x.es_credito ? 0 : (x.horas || 0)), 0);
+  // Si el precio del catálogo cambió desde que se agregó la línea, se avisa (no se cambia solo)
+  for (const sv of o.servicios) {
+    if (!sv.catalogo_id || sv.es_credito || sv.tarifa_hora !== null) continue; // solo precios fijos (paquetes)
+    try {
+      const cat = await db.one('SELECT * FROM catalogo_servicios WHERE id = $1', [sv.catalogo_id]);
+      if (!cat) continue;
+      const v = await valorCatalogo(cat, await trabajosDe(cat), o.equipo_tipo);
+      const actual = sv.cantidad * sv.precio_unit;
+      if (Math.abs(v.precio - actual) > 0.009) sv.precio_catalogo = v.precio;
+    } catch (e) { /* sin aviso */ }
+  }
   o.diagAcreditable = (await config.ajuste('diagnostico_acreditable', 'true')) === 'true';
   o.escenarios = escenarios(o);
   return o;
@@ -113,6 +124,21 @@ async function nota(ordenId, usuarioId, texto, { tipo = 'nota', visible = false,
 
 async function tocar(ordenId, client = db) {
   await client.query('UPDATE ordenes SET actualizado_en = now() WHERE id = $1', [ordenId]);
+  programarInforme(ordenId);
+}
+
+// Si la orden tiene informe técnico y cambiaron los montos, se rehace el PDF unos segundos después
+// (espera a que terminen los cambios seguidos). Solo trabaja si de verdad cambió algo.
+const pendientesInforme = new Map();
+function programarInforme(ordenId) {
+  clearTimeout(pendientesInforme.get(ordenId));
+  pendientesInforme.set(ordenId, setTimeout(async () => {
+    pendientesInforme.delete(ordenId);
+    try {
+      const inf = await db.one('SELECT * FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [ordenId]);
+      if (inf) await require('./informe').alDia(inf);
+    } catch (e) { console.error('Informe automático:', e.message); }
+  }, 4000));
 }
 
 // Si cambian los repuestos o la mano de obra después de registrar en ventas,
@@ -264,5 +290,6 @@ async function quitarAprobacion(ordenId, usuarioId) {
 }
 
 module.exports = {
+  valorCatalogo, trabajosDe,
   agregarServicioCatalogo, actualizarCreditoDiagnostico, aprobar, rechazar, quitarAprobacion,
   trabajosDe, repuestosDe, valorCatalogo, escenarios, obtener, obtenerPorToken, nota, tocar, invalidarRegistroVentas, calcularTotales, SELECT_ORDEN };

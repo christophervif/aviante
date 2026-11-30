@@ -194,8 +194,11 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
 .orden-num { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .orden-sub { margin-top: .2rem; }
 .orden-acciones { display: flex; flex-wrap: wrap; gap: .4rem; align-content: flex-start; }
-.estado-form { grid-template-columns: 1fr; }
-@media (min-width: 700px) { .estado-form { grid-template-columns: 220px 1fr auto; align-items: end; } }
+.estado-form { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "estado boton" "coment coment"; align-items: end; gap: .8rem; }
+.estado-form > label:first-child { grid-area: estado; }
+.estado-form > label:nth-child(2) { grid-area: coment; }
+.estado-form > button { grid-area: boton; min-height: 46px; }
+@media (min-width: 700px) { .estado-form > label:first-child select { max-width: 320px; } }
 .progreso { display: flex; gap: 4px; margin-top: .9rem; }
 .prog-paso { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
 .prog-paso.hecho { background: var(--accent); }
@@ -645,3 +648,13 @@ textarea.auto-alto { resize: vertical; min-height: 46px; overflow-y: hidden; }
 .aviso-borrador { background: #eef5fb; border: 1px solid #cfe1f0; border-radius: 10px; padding: .55rem .8rem; color: var(--navy); }
 .guardado-borrador { margin-bottom: .5rem; min-height: 1.1em; }
 label textarea, label input, label select { font-weight: 400; }
+.aviso-catalogo { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .35rem; padding: .35rem .55rem; background: #fff7e6; border: 1px solid #f1d9a6; border-radius: 8px; font-size: .82rem; }
+.aviso-catalogo .btn { min-height: 30px; padding: .2rem .6rem; font-size: .8rem; }
+/* Línea de trabajo: descripción arriba a todo el ancho; tipo, precio y total en la fila de abajo */
+@media (min-width: 0px) {
+  .linea-mo { grid-template-columns: 1fr auto auto; }
+  .linea-mo .linea-desc { grid-column: 1 / -1; }
+}
+.linea-mo .rep-edit .sel-cat { flex: 0 1 auto; max-width: 220px; }
+.linea-mo .rep-edit { justify-content: flex-start; }
+.aviso-catalogo { width: fit-content; }
