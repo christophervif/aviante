@@ -292,23 +292,5 @@ async function generarPDF(o, contenido) {
   return fin;
 }
 
-// Si cambiaron los precios o la aprobación desde que se generó el PDF, se vuelve a generar con los mismos textos
-async function alDia(inf) {
-  try {
-    const Ordenes = require('./ordenes');
-    const o = await Ordenes.obtener(inf.orden_id);
-    if (!o) return inf;
-    const f = firma(o);
-    if (inf.firma === f) return inf;
-    const pdf = await generarPDF(o, inf.contenido || {});
-    await db.query('UPDATE informes SET pdf = $2, firma = $3 WHERE id = $1', [inf.id, pdf, f]);
-    require('./nube').encolar('informe', inf.id).catch(() => {});
-    return { ...inf, pdf, firma: f };
-  } catch (e) {
-    console.error('Informe al día:', e.message);
-    return inf;
-  }
-}
-
 module.exports = {
-  alDia, firma, partesRicas, textosOriginales, contextoIA, generarPDF };
+  firma, partesRicas, textosOriginales, contextoIA, generarPDF };

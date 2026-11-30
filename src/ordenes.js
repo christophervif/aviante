@@ -124,22 +124,8 @@ async function nota(ordenId, usuarioId, texto, { tipo = 'nota', visible = false,
 
 async function tocar(ordenId, client = db) {
   await client.query('UPDATE ordenes SET actualizado_en = now() WHERE id = $1', [ordenId]);
-  programarInforme(ordenId);
 }
 
-// Si la orden tiene informe técnico y cambiaron los montos, se rehace el PDF unos segundos después
-// (espera a que terminen los cambios seguidos). Solo trabaja si de verdad cambió algo.
-const pendientesInforme = new Map();
-function programarInforme(ordenId) {
-  clearTimeout(pendientesInforme.get(ordenId));
-  pendientesInforme.set(ordenId, setTimeout(async () => {
-    pendientesInforme.delete(ordenId);
-    try {
-      const inf = await db.one('SELECT * FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [ordenId]);
-      if (inf) await require('./informe').alDia(inf);
-    } catch (e) { console.error('Informe automático:', e.message); }
-  }, 4000));
-}
 
 // Si cambian los repuestos o la mano de obra después de registrar en ventas,
 // el resumen ya no coincide: se desmarca y queda constancia.

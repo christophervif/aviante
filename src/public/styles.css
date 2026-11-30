@@ -658,3 +658,6 @@ label textarea, label input, label select { font-weight: 400; }
 .linea-mo .rep-edit .sel-cat { flex: 0 1 auto; max-width: 220px; }
 .linea-mo .rep-edit { justify-content: flex-start; }
 .aviso-catalogo { width: fit-content; }
+.montos-pdf { display: grid; gap: .3rem; }
+.montos-pdf > div { display: flex; justify-content: space-between; gap: 1rem; font-size: .92rem; }
+.montos-pdf .montos-total { border-top: 1px solid var(--line); padding-top: .4rem; margin-top: .2rem; }

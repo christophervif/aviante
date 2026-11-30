@@ -43,6 +43,7 @@ router.get('/ordenes/:id/informe', async (req, res) => {
   const url = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
   res.render('ordenes/informe', {
     o, contenido, original, prev, fotos, iaDisponible: IA.disponible(), hayBorrador: !!borrador,
+    pdfDesactualizado: !!(prev && prev.firma && prev.firma !== Informe.firma(o)),
     listo: !!req.query.listo, enlaceInforme: `${url}/t/${o.token}/informe.pdf`,
   });
 });
@@ -118,10 +119,14 @@ router.post('/ordenes/:id/informe', async (req, res) => {
   res.redirect(`/ordenes/${o.id}/informe?listo=${inf.id}`);
 });
 
+// Ver el PDF tal como se generó (el último, o uno en particular con ?inf=ID)
 router.get('/ordenes/:id/informe.pdf', async (req, res) => {
-  let inf = await ultimo(parseInt(req.params.id, 10) || 0);
+  const ordenId = parseInt(req.params.id, 10) || 0;
+  const infId = parseInt(req.query.inf, 10) || 0;
+  const inf = infId
+    ? await db.one('SELECT * FROM informes WHERE id = $1 AND orden_id = $2', [infId, ordenId])
+    : await ultimo(ordenId);
   if (!inf || !inf.pdf) return res.status(404).render('error', { titulo: 'Sin informe', mensaje: 'Esta orden aún no tiene informe técnico.' });
-  inf = await Informe.alDia(inf);
   const num = 'OS-' + String(inf.orden_id).padStart(4, '0');
   res.set('Content-Type', 'application/pdf');
   res.set('Cache-Control', 'no-store'); // siempre la versión más nueva

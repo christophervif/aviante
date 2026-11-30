@@ -35,7 +35,7 @@
     <a class="btn btn-wa" target="_blank" rel="noopener" href="<%= h.waLink(o.cliente_telefono, msgWa) %>">WhatsApp</a>
     <button type="button" class="btn" data-copiar="<%= enlace %>">Copiar enlace</button>
     <a class="btn" href="/ordenes/<%= o.id %>/ticket" target="_blank">Ticket</a>
-    <a class="btn" href="/ordenes/<%= o.id %>/informe">Informe técnico</a>
+    <a class="btn" href="/ordenes/<%= o.id %>/informe" <%= informeDesactualizado ? 'title="Cambiaron los montos: vuelve a generar el PDF"' : '' %>>Informe técnico<% if (informeDesactualizado) { %> <span class="pill pill-ambar">desactualizado</span><% } %></a>
     <a class="btn <%= tieneLineas && !o.ventas_registrado_en ? 'btn-accent' : '' %>" href="/ordenes/<%= o.id %>/resumen">Resumen para ventas</a>
   </div>
 </div>

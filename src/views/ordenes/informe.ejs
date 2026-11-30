@@ -14,11 +14,14 @@
   <% } %>
 </div>
 
+<% if (pdfDesactualizado && !listo) { %>
+  <div class="flash flash-error">Cambiaste precios o la aprobación después de generar el último PDF (<%= h.fecha(prev.creado_en, true) %>). Toca <b>Generar informe PDF</b> para que salga con los montos de ahora.</div>
+<% } %>
 <% if (listo && prev) { %>
   <div class="flash flash-ok listo-informe">
     <b>Informe generado.</b>
     <span class="fila">
-      <a class="btn btn-sm btn-accent" href="/ordenes/<%= o.id %>/informe.pdf" target="_blank">Ver PDF</a>
+      <a class="btn btn-sm btn-accent" href="/ordenes/<%= o.id %>/informe.pdf?inf=<%= prev.id %>" target="_blank">Ver PDF</a>
       <a class="btn btn-sm" href="/ordenes/<%= o.id %>/informe.pdf?descargar=1">Descargar</a>
       <% if (prev.publico) { %><a class="btn btn-sm btn-wa" target="_blank" rel="noopener" href="<%= h.waLink(o.cliente_telefono, `Hola ${o.cliente_nombre.split(' ')[0]}, te compartimos el informe técnico de tu servicio (${o.numero}) en ${h.nombreTaller()}: ${enlaceInforme}`) %>">Enviar por WhatsApp</a><% } %>
     </span>
@@ -76,6 +79,21 @@
       </div>
     </section>
   <% } %>
+
+  <section class="card">
+    <div class="card-h"><h2>Montos que salen en el PDF</h2><a class="link" href="/ordenes/<%= o.id %>#servicios">Cambiar en la orden</a></div>
+    <p class="muted small">Así saldrán en el PDF al tocar <b>Generar informe PDF</b>. El PDF queda guardado tal cual; si después cambias un precio, vuelve a generarlo.</p>
+    <div class="montos-pdf">
+      <% o.servicios.forEach(s => { %><div><span><%= s.descripcion %></span><b><%= h.dinero(s.cantidad * s.precio_unit) %></b></div><% }) %>
+      <% o.repuestos.forEach(r => { %><div><span><%= r.nombre %> ×<%= h.cantidad(r.cantidad) %></span><b><%= h.dinero(r.cantidad * r.precio_unit) %></b></div><% }) %>
+      <% const E = o.escenarios; if (!o.aprobado_en && !o.rechazado_en && E.descuentaDiag) { %>
+        <div class="montos-total"><span>Si aprueba</span><b><%= h.dinero(E.siAprueba) %></b></div>
+        <div><span>Si no aprueba</span><b><%= h.dinero(E.siRechaza) %></b></div>
+      <% } else { %>
+        <div class="montos-total"><span>Total</span><b><%= h.dinero(o.totales.total) %></b></div>
+      <% } %>
+    </div>
+  </section>
 
   <section class="card acciones-informe">
     <label class="check"><input type="checkbox" name="publico" value="1" <%= !prev || prev.publico ? 'checked' : '' %>> El cliente puede descargarlo desde su enlace</label>

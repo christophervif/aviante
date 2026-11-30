@@ -233,7 +233,9 @@ router.get('/ordenes/:id', async (req, res) => {
     SELECT mt.id, mt.serial, ma.nombre AS marca, mo.nombre AS modelo FROM motores mt
     JOIN motor_marcas ma ON ma.id = mt.marca_id LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id
     WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [o.cliente_id]);
-  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente });
+  const ultInf = await db.one('SELECT firma FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
+  const informeDesactualizado = !!(ultInf && ultInf.firma && ultInf.firma !== require('../informe').firma(o));
+  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente, informeDesactualizado });
 });
 
 router.post('/ordenes/:id/estado', async (req, res) => {
