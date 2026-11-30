@@ -1,0 +1,89 @@
+<%- include('../partials/head', { titulo: 'Informe ' + o.numero }) %>
+<a class="link" href="/ordenes/<%= o.id %>">← Volver a la orden</a>
+<div class="encabezado">
+  <div>
+    <div class="eyebrow eyebrow-claro">Informe técnico</div>
+    <h1><%= o.numero %> · <%= o.cliente_nombre %></h1>
+    <div class="muted">Revisa y ajusta los textos antes de generar el PDF. Las fotos visibles para el cliente salen con sus marcas y comentarios.</div>
+  </div>
+  <% if (prev) { %>
+    <div class="fila">
+      <a class="btn" href="/ordenes/<%= o.id %>/informe.pdf" target="_blank">Ver último PDF</a>
+      <a class="btn" href="/ordenes/<%= o.id %>/informe.pdf?descargar=1">Descargar</a>
+    </div>
+  <% } %>
+</div>
+
+<% if (listo && prev) { %>
+  <div class="flash flash-ok listo-informe">
+    <b>Informe generado.</b>
+    <span class="fila">
+      <a class="btn btn-sm btn-accent" href="/ordenes/<%= o.id %>/informe.pdf" target="_blank">Ver PDF</a>
+      <a class="btn btn-sm" href="/ordenes/<%= o.id %>/informe.pdf?descargar=1">Descargar</a>
+      <% if (prev.publico) { %><a class="btn btn-sm btn-wa" target="_blank" rel="noopener" href="<%= h.waLink(o.cliente_telefono, `Hola ${o.cliente_nombre.split(' ')[0]}, te compartimos el informe técnico de tu servicio (${o.numero}) en ${h.nombreTaller()}: ${enlaceInforme}`) %>">Enviar por WhatsApp</a><% } %>
+    </span>
+  </div>
+<% } %>
+
+<form method="post" action="/ordenes/<%= o.id %>/informe" class="form" id="form-informe" data-orden="<%= o.id %>">
+  <input type="hidden" name="con_ia" id="con_ia" value="<%= (hayBorrador ? contenido.con_ia : prev && prev.con_ia) ? '1' : '0' %>">
+  <% if (hayBorrador) { %><p class="aviso-borrador small">Se recuperaron los textos que estabas editando (aún no se generó el PDF con ellos).</p><% } %>
+
+  <section class="card ia-card">
+    <div class="fila-entre">
+      <div>
+        <h2>✨ Mejorar redacción con Claude</h2>
+        <p class="muted small">Corrige ortografía y redacción, ordena las ideas y agrega un resumen y recomendaciones. No inventa datos: solo reescribe lo que escribió el taller. Siempre revisa el resultado.</p>
+      </div>
+      <% if (iaDisponible) { %>
+        <div class="fila">
+          <button type="button" class="btn btn-accent" id="btn-ia">✨ Mejorar textos</button>
+          <button type="button" class="btn btn-ghost" id="btn-deshacer-ia" hidden>Deshacer</button>
+        </div>
+      <% } else { %>
+        <span class="pill pill-ambar">Falta configurar la clave de Claude (ANTHROPIC_API_KEY)</span>
+      <% } %>
+    </div>
+    <div id="ia-estado" class="small"></div>
+  </section>
+
+  <section class="card">
+    <label>Resumen para el cliente <span class="muted small">(opcional)</span><textarea name="resumen" rows="3" data-campo="resumen"><%= contenido.resumen || '' %></textarea></label>
+    <label>Problema / servicio solicitado<textarea name="problema" rows="2" data-campo="problema"><%= contenido.problema || '' %></textarea></label>
+    <label>Diagnóstico<textarea name="diagnostico" rows="4" data-campo="diagnostico"><%= contenido.diagnostico || '' %></textarea></label>
+    <label>Observaciones <span class="muted small">(sale de las notas visibles al cliente)</span><textarea name="observaciones" rows="3" data-campo="observaciones"><%= contenido.observaciones || '' %></textarea></label>
+    <label>Recomendaciones <span class="muted small">(opcional)</span><textarea name="recomendaciones" rows="3" data-campo="recomendaciones"><%= contenido.recomendaciones || '' %></textarea></label>
+  </section>
+
+  <% if (fotos.length) { %>
+    <section class="card">
+      <h2>Fotos y comentarios</h2>
+      <div class="informe-fotos">
+        <% fotos.forEach(f => { const t = (contenido.fotos || []).find(x => Number(x.id) === f.id) || { descripcion: '', marcas: [] }; %>
+          <div class="informe-foto" data-foto="<%= f.id %>">
+            <div class="informe-foto-img"><%- include('../partials/foto', { f, src: '/fotos/' + f.id }) %></div>
+            <div class="form">
+              <span class="tag"><%= h.etapaLabel(f.etapa) %></span>
+              <label>Descripción<textarea name="fotos[f<%= f.id %>][descripcion]" rows="2" data-foto-desc="<%= f.id %>"><%= t.descripcion || '' %></textarea></label>
+              <% (f.anotaciones || []).forEach((m, i) => { %>
+                <label class="marca-campo"><span class="marca-n"><%= i + 1 %></span>
+                  <textarea name="fotos[f<%= f.id %>][marcas][m<%= i %>]" rows="2" data-foto-marca="<%= f.id %>-<%= i %>"><%= (t.marcas || [])[i] ?? m.texto ?? '' %></textarea>
+                </label>
+              <% }) %>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    </section>
+  <% } %>
+
+  <section class="card acciones-informe">
+    <label class="check"><input type="checkbox" name="publico" value="1" <%= !prev || prev.publico ? 'checked' : '' %>> El cliente puede descargarlo desde su enlace</label>
+    <div class="fila mt">
+      <button class="btn btn-accent" type="submit">Generar informe PDF</button>
+      <span class="muted small">Se guarda una copia; si generas otro, el cliente ve el último.</span>
+    </div>
+  </section>
+</form>
+<script src="/static/informe.js?v=<%= v %>"></script>
+<%- include('../partials/foot') %>
