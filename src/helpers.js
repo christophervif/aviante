@@ -159,6 +159,14 @@ function waLink(tel, texto) {
   return n ? `https://wa.me/${n}?text=${t}` : `https://wa.me/?text=${t}`;
 }
 
+// Texto escrito por el taller, como en WhatsApp: *negrita* y _cursiva_. Los saltos de línea se respetan con CSS.
+function textoRico(t) {
+  const esc = String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return esc
+    .replace(/(^|[\s(¡¿])\*([^*\n]+?)\*(?=$|[\s.,;:!?)])/gm, '$1<b>$2</b>')
+    .replace(/(^|[\s(¡¿])_([^_\n]+?)_(?=$|[\s.,;:!?)])/gm, '$1<i>$2</i>');
+}
+
 // DNI (8 dígitos), RUC (11) o carné de extranjería (9 o 12)
 function tipoDocumento(d) {
   const n = String(d || '').replace(/\D/g, '').length;
@@ -170,6 +178,7 @@ function nombreTaller() {
 }
 
 module.exports = {
+  textoRico,
   tipoDocumento,
   dinero, cantidad, miles, fecha, dia, isoDia, numeroOrden,
   ESTADOS, ESTADO, ESTADOS_ACTIVOS, estadoLabel,

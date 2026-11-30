@@ -40,6 +40,32 @@ function logo(doc, x, y, tam, oscuro = false) {
   doc.restore();
 }
 
+// Divide un texto en partes normales y *en negrita*
+function partesRicas(t) {
+  const out = [];
+  const re = /\*([^*\n]+)\*/g;
+  let i = 0;
+  let m;
+  const s = String(t);
+  while ((m = re.exec(s))) {
+    if (m.index > i) out.push({ t: s.slice(i, m.index), b: false });
+    out.push({ t: m[1], b: true });
+    i = m.index + m[0].length;
+  }
+  if (i < s.length) out.push({ t: s.slice(i), b: false });
+  return out.length ? out : [{ t: s, b: false }];
+}
+
+// Huella de lo que cambia los montos del PDF (precios, cantidades, aprobación): si cambia, se regenera
+function firma(o) {
+  const datos = {
+    s: o.servicios.map((x) => [x.descripcion, x.cantidad, x.precio_unit, x.horas, x.es_credito]),
+    r: o.repuestos.map((x) => [x.nombre, x.sku, x.cantidad, x.precio_unit]),
+    t: o.totales, e: o.escenarios, a: o.aprobado_en, x: o.rechazado_en, est: o.estado,
+  };
+  return require('crypto').createHash('sha1').update(JSON.stringify(datos)).digest('hex');
+}
+
 async function generarPDF(o, contenido) {
   const doc = new PDFDocument({ size: 'A4', margins: { top: MARGEN, bottom: 56, left: MARGEN, right: MARGEN }, bufferPages: true,
     info: { Title: `Informe técnico ${o.numero} · ${h.nombreTaller()}`, Author: h.nombreTaller() } });
@@ -68,10 +94,15 @@ async function generarPDF(o, contenido) {
     doc.moveTo(MARGEN, doc.y + 3).lineTo(MARGEN + W, doc.y + 3).lineWidth(0.7).strokeColor(C.linea).stroke();
     doc.moveDown(0.6);
   };
+  // Párrafo con *negritas* (como en WhatsApp) y saltos de línea
   const parrafo = (t, opts = {}) => {
     if (!t) return;
-    doc.fillColor(opts.color || C.tinta).font(opts.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(opts.size || 10)
-      .text(t, MARGEN, doc.y, { width: W, lineGap: 2 });
+    const partes = partesRicas(t);
+    doc.fillColor(opts.color || C.tinta).fontSize(opts.size || 10);
+    doc.text('', MARGEN, doc.y, { width: W, lineGap: 2, continued: partes.length > 0 });
+    partes.forEach((p, i) => {
+      doc.font(p.b || opts.bold ? 'Helvetica-Bold' : 'Helvetica').text(p.t, { width: W, lineGap: 2, continued: i < partes.length - 1 });
+    });
     doc.moveDown(0.3);
   };
 
@@ -207,12 +238,24 @@ async function generarPDF(o, contenido) {
     doc.moveDown(0.5);
     const fila = (t, v, bold) => {
       const y = doc.y;
-      doc.fillColor(C.tinta).font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 11 : 9).text(t, MARGEN + W - 260, y, { width: 160, align: 'right' });
+      doc.fillColor(C.tinta).font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 11 : 9).text(t, MARGEN + W - 360, y, { width: 260, align: 'right' });
+      const yFin = doc.y;
       doc.text(h.dinero(v), MARGEN + W - 90, y, { width: 90, align: 'right' });
-      doc.y = y + (bold ? 16 : 13);
+      doc.y = Math.max(yFin, y + (bold ? 16 : 13));
     };
     if (o.totales.descuento) fila('Descuento', -o.totales.descuento);
-    fila('Total', o.totales.total, true);
+    const E = o.escenarios;
+    if (o.rechazado_en && E && E.hayTrabajo) {
+      fila('Presupuesto (no aprobado)', E.bruto);
+      fila('A pagar', E.siRechaza, true);
+    } else if (!o.aprobado_en && E && E.descuentaDiag) {
+      // Aún sin aprobar: se muestran los dos casos
+      fila('Presupuesto', E.bruto);
+      fila('Si apruebas (se descuenta el diagnóstico)', E.siAprueba, true);
+      fila('Si no apruebas (solo diagnóstico' + (E.hechosAparte.length ? ' y lo ya hecho' : '') + ')', E.siRechaza);
+    } else {
+      fila('Total', o.totales.total, true);
+    }
     if (o.totales.anticipo) { fila('Abonado', -o.totales.anticipo); fila('Saldo', o.totales.saldo, true); }
   }
 
@@ -249,4 +292,23 @@ async function generarPDF(o, contenido) {
   return fin;
 }
 
-module.exports = { textosOriginales, contextoIA, generarPDF };
+// Si cambiaron los precios o la aprobación desde que se generó el PDF, se vuelve a generar con los mismos textos
+async function alDia(inf) {
+  try {
+    const Ordenes = require('./ordenes');
+    const o = await Ordenes.obtener(inf.orden_id);
+    if (!o) return inf;
+    const f = firma(o);
+    if (inf.firma === f) return inf;
+    const pdf = await generarPDF(o, inf.contenido || {});
+    await db.query('UPDATE informes SET pdf = $2, firma = $3 WHERE id = $1', [inf.id, pdf, f]);
+    require('./nube').encolar('informe', inf.id).catch(() => {});
+    return { ...inf, pdf, firma: f };
+  } catch (e) {
+    console.error('Informe al día:', e.message);
+    return inf;
+  }
+}
+
+module.exports = {
+  alDia, firma, partesRicas, textosOriginales, contextoIA, generarPDF };

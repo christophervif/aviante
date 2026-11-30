@@ -41,6 +41,10 @@
   };
   const avisoKuranko = (data) => (data.errorKuranko ? `<div class="res-vacio txt-rojo small">${esc(data.errorKuranko)}</div>` : '');
 
+  /* ---------- Cuadros de texto que crecen al escribir ---------- */
+  function autoAlto(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+  document.addEventListener('input', (ev) => { if (ev.target.matches && ev.target.matches('textarea.auto-alto')) autoAlto(ev.target); });
+
   /* ---------- Copiar al portapapeles ---------- */
   document.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-copiar]');

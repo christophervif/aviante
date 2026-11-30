@@ -26,7 +26,8 @@
 <% } %>
 
 <form method="post" action="/ordenes/<%= o.id %>/informe" class="form" id="form-informe" data-orden="<%= o.id %>">
-  <input type="hidden" name="con_ia" id="con_ia" value="<%= prev && prev.con_ia ? '1' : '0' %>">
+  <input type="hidden" name="con_ia" id="con_ia" value="<%= (hayBorrador ? contenido.con_ia : prev && prev.con_ia) ? '1' : '0' %>">
+  <% if (hayBorrador) { %><p class="aviso-borrador small">Se recuperaron los textos que estabas editando (aún no se generó el PDF con ellos).</p><% } %>
 
   <section class="card ia-card">
     <div class="fila-entre">
@@ -63,10 +64,10 @@
             <div class="informe-foto-img"><%- include('../partials/foto', { f, src: '/fotos/' + f.id }) %></div>
             <div class="form">
               <span class="tag"><%= h.etapaLabel(f.etapa) %></span>
-              <label>Descripción<textarea name="fotos[<%= f.id %>][descripcion]" rows="2" data-foto-desc="<%= f.id %>"><%= t.descripcion || '' %></textarea></label>
+              <label>Descripción<textarea name="fotos[f<%= f.id %>][descripcion]" rows="2" data-foto-desc="<%= f.id %>"><%= t.descripcion || '' %></textarea></label>
               <% (f.anotaciones || []).forEach((m, i) => { %>
                 <label class="marca-campo"><span class="marca-n"><%= i + 1 %></span>
-                  <textarea name="fotos[<%= f.id %>][marcas][<%= i %>]" rows="2" data-foto-marca="<%= f.id %>-<%= i %>"><%= (t.marcas || [])[i] ?? m.texto ?? '' %></textarea>
+                  <textarea name="fotos[f<%= f.id %>][marcas][m<%= i %>]" rows="2" data-foto-marca="<%= f.id %>-<%= i %>"><%= (t.marcas || [])[i] ?? m.texto ?? '' %></textarea>
                 </label>
               <% }) %>
             </div>
@@ -76,7 +77,7 @@
     </section>
   <% } %>
 
-  <section class="card">
+  <section class="card acciones-informe">
     <label class="check"><input type="checkbox" name="publico" value="1" <%= !prev || prev.publico ? 'checked' : '' %>> El cliente puede descargarlo desde su enlace</label>
     <div class="fila mt">
       <button class="btn btn-accent" type="submit">Generar informe PDF</button>

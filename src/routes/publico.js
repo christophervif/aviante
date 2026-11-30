@@ -38,9 +38,10 @@ router.post('/t/:token/aprobacion', express.urlencoded({ extended: false }), asy
 router.get('/t/:token/informe.pdf', async (req, res) => {
   const token = String(req.params.token || '');
   if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return res.status(404).end();
-  const inf = await db.one(`SELECT i.pdf, i.publico, o.id AS orden_id FROM informes i JOIN ordenes o ON o.id = i.orden_id
+  let inf = await db.one(`SELECT i.* FROM informes i JOIN ordenes o ON o.id = i.orden_id
                             WHERE o.token = $1 ORDER BY i.id DESC LIMIT 1`, [token]);
   if (!inf || !inf.publico || !inf.pdf) return res.status(404).render('error', { titulo: 'Informe no disponible', mensaje: 'Este informe aún no está disponible.', publico: true });
+  inf = await require('../informe').alDia(inf);
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `inline; filename="Informe-tecnico-OS-${String(inf.orden_id).padStart(4, '0')}.pdf"`);
   res.send(inf.pdf);

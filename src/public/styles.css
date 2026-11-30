@@ -636,3 +636,12 @@ section[id^="sec-"], #presupuesto { scroll-margin-top: 12px; }
 .lista-simple .item .pill { font-size: .68rem; padding: .05rem .45rem; vertical-align: 1px; margin-left: .2rem; }
 .card-aviso { border-color: #f1d9a6; background: #fffaf0; }
 .card-aviso h2 { font-size: 1rem; }
+
+/* Comentarios con formato (como WhatsApp) */
+.ayuda-formato { display: block; font-size: .74rem; font-weight: 400; color: var(--muted); margin-top: .25rem; }
+.ayuda-formato b, .ayuda-formato i { color: var(--ink); }
+textarea.auto-alto { resize: vertical; min-height: 46px; overflow-y: hidden; }
+.msj-txt b, .tl-texto b { font-weight: 800; }
+.aviso-borrador { background: #eef5fb; border: 1px solid #cfe1f0; border-radius: 10px; padding: .55rem .8rem; color: var(--navy); }
+.guardado-borrador { margin-bottom: .5rem; min-height: 1.1em; }
+label textarea, label input, label select { font-weight: 400; }

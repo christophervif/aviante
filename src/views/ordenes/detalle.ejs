@@ -57,7 +57,7 @@
             <% h.ESTADOS.forEach(e => { %><option value="<%= e.key %>" <%= e.key === o.estado ? 'selected' : '' %>><%= e.label %></option><% }) %>
           </select>
         </label>
-        <label>Comentario para el cliente <span class="muted small">(opcional · lo ve en su enlace)</span><input name="comentario" placeholder="Ej: falta el repuesto, llega el jueves"></label>
+        <label>Comentario para el cliente <span class="muted small">(opcional · lo ve en su enlace)</span><textarea name="comentario" rows="2" class="auto-alto" placeholder="Ej: falta el repuesto, llega el *jueves*"></textarea><span class="ayuda-formato">Enter = nueva línea · *texto* = <b>negrita</b> · _texto_ = <i>cursiva</i></span></label>
         <button class="btn btn-accent" type="submit">Actualizar</button>
       </form>
       <div class="progreso">
@@ -259,7 +259,8 @@
     <section class="card" id="notas">
       <h2>Notas y avances</h2>
       <form method="post" action="/ordenes/<%= o.id %>/notas" class="form">
-        <textarea name="texto" rows="2" placeholder="Escribe un avance, hallazgo o comentario…" required></textarea>
+        <textarea name="texto" rows="2" class="auto-alto" placeholder="Escribe un avance, hallazgo o comentario…" required></textarea>
+        <span class="ayuda-formato">Enter = nueva línea · *texto* = <b>negrita</b> · _texto_ = <i>cursiva</i></span>
         <div class="fila-entre">
           <label class="check"><input type="checkbox" name="visible_cliente" value="1"> Visible para el cliente</label>
           <button class="btn" type="submit">Agregar nota</button>
@@ -269,7 +270,7 @@
         <% o.notas.forEach(n => { %>
           <li class="tl-<%= n.tipo %>">
             <div class="tl-meta"><%= h.fecha(n.creado_en, true) %><%= n.usuario_nombre ? ' · ' + n.usuario_nombre : '' %><% if (n.visible_cliente) { %> · <span class="txt-verde">visible al cliente</span><% } %></div>
-            <div class="tl-texto"><%= n.texto %></div>
+            <div class="tl-texto"><%- h.textoRico(n.texto) %></div>
           </li>
         <% }) %>
       </ol>

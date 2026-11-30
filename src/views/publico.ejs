@@ -64,7 +64,7 @@
     <% if (msj) { %>
       <div class="msj-taller">
         <div class="msj-tit">Mensaje del taller <span>· <%= h.fecha(msj.n.creado_en, true) %></span></div>
-        <div class="msj-txt"><%= msj.t %></div>
+        <div class="msj-txt"><%- h.textoRico(msj.t) %></div>
       </div>
     <% } %>
     <% if (o.fecha_estimada && !['entregado','cancelado'].includes(o.estado)) { %>
@@ -225,7 +225,7 @@
       <h2>Avances</h2>
       <ol class="timeline">
         <% o.notas.forEach(n => { %>
-          <li class="tl-<%= n.tipo %>"><div class="tl-meta"><%= h.fecha(n.creado_en, true) %></div><div class="tl-texto"><%= n.texto %></div></li>
+          <li class="tl-<%= n.tipo %>"><div class="tl-meta"><%= h.fecha(n.creado_en, true) %></div><div class="tl-texto"><%- h.textoRico(n.texto) %></div></li>
         <% }) %>
       </ol>
     </section>

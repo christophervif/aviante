@@ -25,8 +25,11 @@ router.get('/ordenes/:id/informe', async (req, res) => {
   const prev = await ultimo(o.id);
   // Si ya hubo un informe, se parte de sus textos (manteniendo las fotos actuales)
   let contenido = { resumen: '', recomendaciones: '', ...original };
-  if (prev) {
-    const c = prev.contenido || {};
+  // Se parte del borrador (si es más nuevo que el último PDF) o del último informe generado
+  const borrador = o.informe_borrador && (!prev || new Date(o.informe_borrador_en) > new Date(prev.creado_en)) ? o.informe_borrador : null;
+  const base = borrador || (prev && prev.contenido);
+  if (base) {
+    const c = base;
     const fotosPrev = new Map((c.fotos || []).map((f) => [Number(f.id), f]));
     contenido = {
       ...contenido, ...c,
@@ -37,10 +40,10 @@ router.get('/ordenes/:id/informe', async (req, res) => {
     };
   }
   const fotos = await db.many('SELECT id, ancho, alto, etapa, anotaciones FROM orden_fotos WHERE orden_id = $1 AND visible_cliente ORDER BY id', [o.id]);
-  const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+  const url = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
   res.render('ordenes/informe', {
-    o, contenido, original, prev, fotos, iaDisponible: IA.disponible(),
-    listo: !!req.query.listo, enlaceInforme: `${base}/t/${o.token}/informe.pdf`,
+    o, contenido, original, prev, fotos, iaDisponible: IA.disponible(), hayBorrador: !!borrador,
+    listo: !!req.query.listo, enlaceInforme: `${url}/t/${o.token}/informe.pdf`,
   });
 });
 
@@ -64,22 +67,19 @@ router.post('/ordenes/:id/informe/ia', async (req, res) => {
   }
 });
 
-// Guardar textos y generar el PDF
-router.post('/ordenes/:id/informe', async (req, res) => {
-  const o = await cargar(req, res);
-  if (!o) return;
-  const b = req.body || {};
+// Arma el contenido del informe con lo enviado (formulario o JSON). Las fotos llegan como fotos[f<ID>][...]
+function contenidoDe(b, original) {
   const fotosIn = b.fotos && typeof b.fotos === 'object' ? b.fotos : {};
-  const original = await Informe.textosOriginales(o);
-  const contenido = {
+  const lista = (x) => (Array.isArray(x) ? x : x && typeof x === 'object' ? Object.keys(x).sort((a, c) => parseInt(a.replace(/\D/g, ''), 10) - parseInt(c.replace(/\D/g, ''), 10)).map((k) => x[k]) : []);
+  return {
     resumen: String(b.resumen || '').trim(),
     problema: String(b.problema || '').trim(),
     diagnostico: String(b.diagnostico || '').trim(),
     observaciones: String(b.observaciones || '').trim(),
     recomendaciones: String(b.recomendaciones || '').trim(),
     fotos: original.fotos.map((f) => {
-      const x = fotosIn[f.id] || {};
-      const marcas = x.marcas && typeof x.marcas === 'object' ? x.marcas : {};
+      const x = fotosIn['f' + f.id] || (Array.isArray(fotosIn) ? null : fotosIn[f.id]) || {};
+      const marcas = lista(x.marcas);
       return {
         id: f.id,
         descripcion: String(x.descripcion ?? f.descripcion).trim(),
@@ -87,11 +87,31 @@ router.post('/ordenes/:id/informe', async (req, res) => {
       };
     }),
   };
+}
+
+// Guardar borrador (automático mientras se edita o al mejorar con IA)
+router.post('/ordenes/:id/informe/borrador', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const contenido = contenidoDe(req.body || {}, await Informe.textosOriginales(o));
+  contenido.con_ia = String((req.body || {}).con_ia) === '1';
+  await db.query('UPDATE ordenes SET informe_borrador = $2, informe_borrador_en = now() WHERE id = $1', [o.id, JSON.stringify(contenido)]);
+  res.json({ ok: true });
+});
+
+// Guardar textos y generar el PDF
+router.post('/ordenes/:id/informe', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const b = req.body || {};
+  const original = await Informe.textosOriginales(o);
+  const contenido = contenidoDe(b, original);
   const pdf = await Informe.generarPDF(o, contenido);
   const inf = await db.one(
-    `INSERT INTO informes (orden_id, contenido, original, con_ia, pdf, publico, creado_por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [o.id, JSON.stringify(contenido), JSON.stringify(original), b.con_ia === '1', pdf, b.publico === '1', req.session.user.id]);
+    `INSERT INTO informes (orden_id, contenido, original, con_ia, pdf, publico, creado_por, firma)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [o.id, JSON.stringify(contenido), JSON.stringify(original), b.con_ia === '1', pdf, b.publico === '1', req.session.user.id, Informe.firma(o)]);
+  await db.query('UPDATE ordenes SET informe_borrador = NULL, informe_borrador_en = NULL WHERE id = $1', [o.id]);
   await Ordenes.nota(o.id, req.session.user.id, `Informe técnico generado${b.con_ia === '1' ? ' (textos mejorados con IA y revisados)' : ''}.`, { tipo: 'sistema' });
   await nube.encolar('informe', inf.id);
   req.flash('ok', 'Informe técnico generado.');
@@ -99,8 +119,9 @@ router.post('/ordenes/:id/informe', async (req, res) => {
 });
 
 router.get('/ordenes/:id/informe.pdf', async (req, res) => {
-  const inf = await ultimo(parseInt(req.params.id, 10) || 0);
+  let inf = await ultimo(parseInt(req.params.id, 10) || 0);
   if (!inf || !inf.pdf) return res.status(404).render('error', { titulo: 'Sin informe', mensaje: 'Esta orden aún no tiene informe técnico.' });
+  inf = await Informe.alDia(inf);
   const num = 'OS-' + String(inf.orden_id).padStart(4, '0');
   res.set('Content-Type', 'application/pdf');
   res.set('Content-Disposition', `${req.query.descargar ? 'attachment' : 'inline'}; filename="Informe-tecnico-${num}.pdf"`);
