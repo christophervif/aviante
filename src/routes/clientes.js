@@ -1,5 +1,8 @@
 const express = require('express');
 const db = require('../db');
+const stock = require('../stock');
+const KC = require('../kuranko-clientes');
+const { requireAdmin } = require('../auth');
 
 const router = express.Router();
 const txt = (v) => {
@@ -25,7 +28,26 @@ router.get('/clientes', async (req, res) => {
     ${q ? `WHERE c.nombre ILIKE $1 OR c.telefono ILIKE $1 OR c.documento ILIKE $1 OR c.email ILIKE $1
            OR EXISTS (SELECT 1 FROM equipos e WHERE e.cliente_id = c.id AND (e.placa ILIKE $1 OR e.serial ILIKE $1))` : ''}
     ORDER BY c.nombre LIMIT 300`, q ? [`%${q}%`] : []);
-  res.render('clientes/lista', { clientes, q: q || '' });
+
+  // Clientes de la tienda (Kuranko) que aún no están aquí
+  const POR_PAGINA = 50;
+  const pagina = Math.max(1, parseInt(req.query.kp, 10) || 1);
+  let kuranko = null;
+  try {
+    const r = q ? await stock.listarClientes(q, POR_PAGINA, (pagina - 1) * POR_PAGINA) : null;
+    if (r) kuranko = { clientes: await KC.sinLosQueYaEstan(r.clientes), total: r.total, pagina, hayMas: r.hayMas };
+  } catch (e) {
+    console.error('Clientes Kuranko:', e.message);
+    kuranko = { error: e.message };
+  }
+  res.render('clientes/lista', { clientes, q: q || '', kuranko });
+});
+
+// Abrir un cliente de Kuranko: se copia aquí (una sola vez) y se abre su ficha
+router.get('/clientes/kuranko/:kid', async (req, res) => {
+  const id = await KC.importar(req.params.kid).catch((e) => { console.error(e.message); return null; });
+  if (!id) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'No se encontró ese cliente en Kuranko.' });
+  res.redirect(`/clientes/${id}`);
 });
 
 router.get('/clientes/nuevo', (req, res) => {
@@ -42,14 +64,21 @@ router.post('/clientes', async (req, res) => {
     `INSERT INTO clientes (nombre, telefono, email, documento, direccion, notas, perfil)
      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
     [txt(b.nombre), txt(b.telefono), txt(b.email), txt(b.documento), txt(b.direccion), txt(b.notas), perfil(b.perfil)]);
+  await KC.sincronizar(c.id).catch(() => {}); // si ya está en Kuranko, queda vinculado
   req.flash('ok', 'Cliente creado.');
   res.redirect(`/clientes/${c.id}`);
 });
 
 router.get('/clientes/:id', async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const c = Number.isInteger(id) ? await db.one('SELECT * FROM clientes WHERE id = $1', [id]) : null;
+  let c = Number.isInteger(id) ? await db.one('SELECT * FROM clientes WHERE id = $1', [id]) : null;
   if (!c) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'Ese cliente no existe.' });
+  // Revisa en Kuranko (vínculo y código de Kommo) si pasó un rato desde la última vez
+  const kurankoActivo = stock.config().modo === 'kuranko';
+  if (kurankoActivo && (!c.kuranko_revisado_en || Date.now() - new Date(c.kuranko_revisado_en) > 60 * 1000)) {
+    await KC.sincronizar(id).catch((e) => console.error('Kuranko:', e.message));
+    c = await db.one('SELECT * FROM clientes WHERE id = $1', [id]);
+  }
   const [equipos, ordenes, motores] = await Promise.all([
     db.many(`SELECT e.*, (SELECT count(*)::int FROM ordenes o WHERE o.equipo_id = e.id) AS n_ordenes
              FROM equipos e WHERE e.cliente_id = $1 ORDER BY e.id DESC`, [id]),
@@ -60,7 +89,32 @@ router.get('/clientes/:id', async (req, res) => {
              FROM motores mt JOIN motor_marcas ma ON ma.id = mt.marca_id LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id
              WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [id]),
   ]);
-  res.render('clientes/detalle', { c, equipos, ordenes, motores });
+  let cuentasKuranko = [];
+  if (kurankoActivo) cuentasKuranko = await stock.cuentasKurankoPorDatos({ documento: c.documento, telefono: c.telefono }).catch(() => []);
+  const duplicados = await KC.posiblesDuplicados(c);
+  res.render('clientes/detalle', { c, equipos, ordenes, motores, kurankoActivo, cuentasKuranko, duplicados });
+});
+
+// Combinar: el cliente de esta ficha se queda con todo lo del otro, y el otro se borra (solo administrador)
+router.post('/clientes/:id/combinar', requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10) || 0;
+  const otro = parseInt((req.body || {}).otro_id, 10) || 0;
+  try {
+    const r = await KC.combinar(id, otro);
+    await KC.sincronizar(id).catch(() => {});
+    req.flash('ok', `Se combinó «${r.borrado.nombre}» en este cliente: sus órdenes, equipos y motores ahora están aquí.`);
+  } catch (e) {
+    req.flash('error', e.message);
+  }
+  res.redirect(`/clientes/${id}`);
+});
+
+// Elegir qué cuenta de Kuranko usar (cuando hay repetidas)
+router.post('/clientes/:id/kuranko/:kid', async (req, res) => {
+  const id = parseInt(req.params.id, 10) || 0;
+  const ok = await KC.vincular(id, req.params.kid).catch(() => false);
+  req.flash(ok ? 'ok' : 'error', ok ? 'Cuenta de Kuranko actualizada.' : 'No se encontró esa cuenta en Kuranko.');
+  res.redirect(`/clientes/${id}`);
 });
 
 router.get('/clientes/:id/editar', async (req, res) => {
@@ -77,7 +131,7 @@ router.post('/clientes/:id', async (req, res) => {
     return res.redirect(`/clientes/${id}/editar`);
   }
   await db.query(
-    `UPDATE clientes SET nombre=$2, telefono=$3, email=$4, documento=$5, direccion=$6, notas=$7, perfil=$8 WHERE id=$1`,
+    `UPDATE clientes SET nombre=$2, telefono=$3, email=$4, documento=$5, direccion=$6, notas=$7, perfil=$8, kuranko_revisado_en=NULL WHERE id=$1`,
     [id, txt(b.nombre), txt(b.telefono), txt(b.email), txt(b.documento), txt(b.direccion), txt(b.notas), perfil(b.perfil)]);
   req.flash('ok', 'Cliente actualizado.');
   res.redirect(`/clientes/${id}`);

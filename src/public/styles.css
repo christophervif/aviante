@@ -626,3 +626,13 @@ section[id^="sec-"], #presupuesto { scroll-margin-top: 12px; }
 /* Datos que vienen del sistema de ventas Kuranko */
 .pill-kuranko { background: #e8eef6; color: var(--navy); font-size: .68rem; padding: .05rem .45rem; vertical-align: 1px; margin-left: .25rem; }
 .res-ubic { margin-top: .15rem; }
+.sub-lista { font-size: 1rem; margin: 1.4rem 0 .6rem; }
+.sub-lista:first-of-type { margin-top: .4rem; }
+.paginas { justify-content: center; gap: .8rem; margin-top: .8rem; align-items: center; }
+.pill-kommo { background: #e6f6ef; color: #0a7a58; }
+.orden-sub .pill { font-size: .7rem; vertical-align: 1px; margin-left: .2rem; }
+.estado-crm { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .35rem 0 .2rem; }
+.res-item .pill { font-size: .68rem; padding: .05rem .45rem; vertical-align: 1px; margin-left: .2rem; }
+.lista-simple .item .pill { font-size: .68rem; padding: .05rem .45rem; vertical-align: 1px; margin-left: .2rem; }
+.card-aviso { border-color: #f1d9a6; background: #fffaf0; }
+.card-aviso h2 { font-size: 1rem; }

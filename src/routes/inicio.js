@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const h = require('../helpers');
 const stock = require('../stock');
+const KC = require('../kuranko-clientes');
 
 const router = express.Router();
 
@@ -68,7 +69,7 @@ router.get('/api/clientes', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (q.length < 2) return res.json({ clientes: [] });
   const clientes = await db.many(`
-    SELECT c.id, c.nombre, c.telefono, c.documento,
+    SELECT c.id, c.nombre, c.telefono, c.documento, c.kuranko_id, c.kommo_id,
            (SELECT count(*)::int FROM equipos e WHERE e.cliente_id = c.id) AS n_equipos
     FROM clientes c
     WHERE c.nombre ILIKE $1 OR c.telefono ILIKE $1 OR c.documento ILIKE $1
@@ -79,50 +80,24 @@ router.get('/api/clientes', async (req, res) => {
   let kuranko = [];
   let errorKuranko = null;
   try {
-    const ya = new Set(clientes.map((c) => soloDigitos(c.telefono)).filter((t) => t.length >= 6));
-    const vinculados = new Set((await db.many('SELECT kuranko_id FROM clientes WHERE kuranko_id IS NOT NULL')).map((r) => Number(r.kuranko_id)));
-    kuranko = (await stock.buscarClientes(q))
-      .filter((k) => !vinculados.has(k.kuranko_id) && !ya.has(soloDigitos(k.telefono)))
+    kuranko = (await KC.sinLosQueYaEstan(await stock.buscarClientes(q)))
       .map((k) => ({ ...k, id: null, origen: 'kuranko', n_equipos: 0 }));
   } catch (e) {
     console.error('Clientes Kuranko:', e.message);
     errorKuranko = 'No se pudo consultar los clientes de Kuranko.';
   }
-  res.json({ clientes: clientes.concat(kuranko), errorKuranko });
+  res.json({ clientes: clientes.concat(kuranko), errorKuranko, kuranko: stock.config().modo === 'kuranko' });
 });
-
-function soloDigitos(t) {
-  return String(t || '').replace(/\D/g, '').slice(-9); // últimos 9 dígitos (celular Perú, sin +51)
-}
 
 // Trae un cliente de Kuranko a este sistema (o devuelve el que ya existe con su mismo teléfono)
 router.post('/api/clientes/kuranko/:kid', async (req, res) => {
-  const k = await stock.clienteKuranko(req.params.kid).catch(() => null);
-  if (!k) return res.status(404).json({ error: 'No se encontró el cliente en Kuranko.' });
-  let c = await db.one('SELECT id FROM clientes WHERE kuranko_id = $1', [k.kuranko_id]);
-  const tel = soloDigitos(k.telefono);
-  if (!c && tel.length >= 6) {
-    c = await db.one(`SELECT id FROM clientes WHERE kuranko_id IS NULL AND right(regexp_replace(coalesce(telefono, ''), '\\D', '', 'g'), 9) = $1 ORDER BY id LIMIT 1`, [tel]);
-    if (c) await db.query('UPDATE clientes SET kuranko_id = $2 WHERE id = $1', [c.id, k.kuranko_id]);
-  }
-  if (!c) {
-    c = await db.one(
-      `INSERT INTO clientes (nombre, telefono, documento, email, direccion, kuranko_id)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [k.nombre, k.telefono, k.documento, k.email, k.direccion, k.kuranko_id]);
-  }
+  const id = await KC.importar(req.params.kid).catch((e) => { console.error(e.message); return null; });
+  if (!id) return res.status(404).json({ error: 'No se encontró el cliente en Kuranko.' });
   const cliente = await db.one(`
-    SELECT c.id, c.nombre, c.telefono, c.documento,
+    SELECT c.id, c.nombre, c.telefono, c.documento, c.kuranko_id, c.kommo_id,
            (SELECT count(*)::int FROM equipos e WHERE e.cliente_id = c.id) AS n_equipos
-    FROM clientes c WHERE c.id = $1`, [c.id]);
+    FROM clientes c WHERE c.id = $1`, [id]);
   res.json({ cliente });
-});
-
-router.get('/api/clientes/:id/equipos', async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  if (!Number.isInteger(id)) return res.json({ equipos: [] });
-  const equipos = await db.many('SELECT id, tipo, marca, modelo, serial, color, placa, anio FROM equipos WHERE cliente_id = $1 ORDER BY id DESC', [id]);
-  res.json({ equipos: equipos.map((e) => ({ ...e, etiqueta: h.equipoNombre(e) + (e.serial && !e.placa ? ` · ${e.serial}` : '') })) });
 });
 
 module.exports = router;

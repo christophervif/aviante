@@ -29,7 +29,16 @@
     if (!r.ok) throw new Error(data.error || 'No se pudo traer el cliente de Kuranko');
     return data.cliente;
   }
-  const etiquetaKuranko = (c) => (c.origen === 'kuranko' ? ' <span class="pill pill-kuranko">Kuranko</span>' : '');
+  // Etiquetas de un cliente en los resultados: de Kuranko y si tiene código de Kommo
+  let kurankoActivo = false;
+  const etiquetaKuranko = (c) => {
+    if (!kurankoActivo) return '';
+    let t = c.origen === 'kuranko' ? ' <span class="pill pill-kuranko">Kuranko</span>' : '';
+    if (c.kommo_id) t += ` <span class="pill pill-kommo" title="Código de Kommo: ${esc(c.kommo_id)}">Kommo ✓</span>`;
+    else if (c.origen === 'kuranko' || c.kuranko_id) t += ' <span class="pill pill-ambar">Sin Kommo</span>';
+    else t += ' <span class="pill pill-gris">No está en Kuranko</span>';
+    return t;
+  };
   const avisoKuranko = (data) => (data.errorKuranko ? `<div class="res-vacio txt-rojo small">${esc(data.errorKuranko)}</div>` : '');
 
   /* ---------- Copiar al portapapeles ---------- */
@@ -254,6 +263,7 @@
       const q = input.value.trim();
       if (q.length < 2) { res.innerHTML = ''; return; }
       const data = await getJSON('/api/clientes?q=' + encodeURIComponent(q));
+      kurankoActivo = !!data.kuranko;
       const { clientes } = data;
       lista = clientes;
       res.innerHTML = (clientes.length
@@ -266,8 +276,9 @@
       if (!b) return;
       let c = lista[Number(b.dataset.i)];
       try { c = await clienteLocal(c); } catch (e) { alert(e.message); return; }
+      if (form.dataset.excluir && String(c.id) === form.dataset.excluir) { elegido.textContent = 'Es este mismo cliente: elige otro.'; return; }
       hidden.value = c.id;
-      elegido.innerHTML = `Nuevo propietario: <b>${esc(c.nombre)}</b>`;
+      elegido.innerHTML = `${esc(form.dataset.texto || 'Nuevo propietario')}: <b>${esc(c.nombre)}</b>`;
       res.innerHTML = '';
       input.value = '';
     });
@@ -405,6 +416,7 @@
       if (q.length < 2) { resultados.innerHTML = ''; return; }
       try {
         const data = await getJSON('/api/clientes?q=' + encodeURIComponent(q));
+      kurankoActivo = !!data.kuranko;
         const { clientes } = data;
         if (buscarInput.value.trim() !== q) return;
         ultimos = clientes;

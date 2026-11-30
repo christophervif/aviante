@@ -2,9 +2,16 @@
 <div class="encabezado">
   <div>
     <h1><%= c.nombre %> <span class="tag"><%= h.perfilLabel(c.perfil) %></span></h1>
+    <% if (kurankoActivo) { %>
+      <div class="estado-crm">
+        <%- include('../partials/kommo', { kommo: c.kommo_id, kuranko: c.kuranko_id, largo: true }) %>
+        <% if (!c.kuranko_id) { %><span class="muted small">Se vincula solo cuando lo registren en Kuranko con el mismo DNI/RUC o teléfono.</span>
+        <% } else if (!c.kommo_id) { %><span class="muted small">Cuando le asignen el código de Kommo en Kuranko, aparecerá aquí solo.</span><% } %>
+      </div>
+    <% } %>
     <div class="muted">
       <% if (c.telefono) { %><a href="tel:<%= c.telefono %>"><%= c.telefono %></a> · <a target="_blank" rel="noopener" href="<%= h.waLink(c.telefono, '') %>">WhatsApp</a><% } %>
-      <% if (c.documento) { %> · Doc. <%= c.documento %><% } %>
+      <% if (c.documento) { %> · <%= h.tipoDocumento(c.documento) %> <%= c.documento %><% } %>
       <% if (c.email) { %> · <%= c.email %><% } %>
     </div>
     <% if (c.direccion) { %><div class="muted small"><%= c.direccion %></div><% } %>
@@ -15,6 +22,47 @@
   </div>
 </div>
 <% if (c.notas) { %><div class="card nota-cliente"><%= c.notas %></div><% } %>
+<% const esAdmin = user && user.rol === 'admin'; %>
+<% if (duplicados.length && esAdmin) { %>
+  <section class="card card-aviso">
+    <h2>¿Es la misma persona? Hay <%= duplicados.length === 1 ? 'otro cliente' : duplicados.length + ' clientes' %> en Aviante con el mismo DNI/RUC o teléfono</h2>
+    <p class="muted small">Al combinar, <b><%= c.nombre %></b> se queda con todo (órdenes, equipos y motores) y el otro se borra. Si prefieres quedarte con el otro, ábrelo y combina desde su ficha.</p>
+    <div class="lista-simple">
+      <% duplicados.forEach(d => { %>
+        <div class="item">
+          <div>
+            <a href="/clientes/<%= d.id %>"><b><%= d.nombre %></b></a> <%- include('../partials/kommo', { kommo: d.kommo_id, kuranko: d.kuranko_id }) %>
+            <div class="muted small"><%= [d.telefono, d.documento].filter(Boolean).join(' · ') %> · <%= d.n_ordenes %> orden<%= d.n_ordenes === 1 ? '' : 'es' %></div>
+          </div>
+          <form method="post" action="/clientes/<%= c.id %>/combinar" data-confirmar="¿Combinar «<%= d.nombre %>» en «<%= c.nombre %>»? <%= d.nombre %> se borrará y todo lo suyo pasará a <%= c.nombre %>.">
+            <input type="hidden" name="otro_id" value="<%= d.id %>">
+            <button class="btn btn-sm" type="submit">Combinar aquí</button>
+          </form>
+        </div>
+      <% }) %>
+    </div>
+  </section>
+<% } %>
+<% if (cuentasKuranko.length > 1) { %>
+  <section class="card card-aviso">
+    <h2>En Kuranko hay <%= cuentasKuranko.length %> cuentas con este <%= cuentasKuranko[0].por === 'documento' ? h.tipoDocumento(c.documento) : 'teléfono' %></h2>
+    <p class="muted small">Aviante usa la que dice «En uso». Lo ideal es unificarlas en Kuranko: cuando quede una sola, Aviante se pasa a esa sola al abrir esta ficha.</p>
+    <div class="lista-simple">
+      <% cuentasKuranko.forEach(k => { const usada = Number(c.kuranko_id) === k.kuranko_id; %>
+        <div class="item">
+          <div>
+            <b><%= k.nombre %></b> <%- include('../partials/kommo', { kommo: k.kommo_id, kuranko: k.kuranko_id, largo: true }) %>
+            <div class="muted small"><%= [k.telefono, k.documento].filter(Boolean).join(' · ') %> · cuenta Kuranko #<%= k.kuranko_id %></div>
+          </div>
+          <div>
+            <% if (usada) { %><span class="pill pill-verde">En uso</span>
+            <% } else { %><form method="post" action="/clientes/<%= c.id %>/kuranko/<%= k.kuranko_id %>"><button class="btn btn-sm" type="submit">Usar esta</button></form><% } %>
+          </div>
+        </div>
+      <% }) %>
+    </div>
+  </section>
+<% } %>
 
 <div class="dos-col">
   <section class="card">
@@ -60,6 +108,21 @@
         <% }) %>
       </div>
     </section>
+    <% if (esAdmin) { %>
+      <section class="card">
+        <details>
+          <summary><b>Combinar con otro cliente</b></summary>
+          <p class="muted small">Si registraste a la misma persona dos veces, búscala y combínala aquí: <b><%= c.nombre %></b> se queda con sus órdenes, equipos y motores, y la otra se borra.</p>
+          <form method="post" action="/clientes/<%= c.id %>/combinar" class="form elegir-cliente" data-texto="Se combinará" data-excluir="<%= c.id %>" data-confirmar="¿Combinar el cliente elegido en «<%= c.nombre %>»? El otro se borrará y todo lo suyo pasará aquí.">
+            <input type="hidden" name="otro_id" class="cliente-id" required>
+            <input type="search" class="cliente-buscar" placeholder="Buscar por nombre, teléfono o DNI/RUC…" autocomplete="off">
+            <div class="resultados cliente-resultados"></div>
+            <div class="cliente-elegido small"></div>
+            <button class="btn" type="submit">Combinar en este cliente</button>
+          </form>
+        </details>
+      </section>
+    <% } %>
   </aside>
 </div>
 <%- include('../partials/foot') %>

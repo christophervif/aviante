@@ -50,6 +50,7 @@ app.use(session({
 app.use((req, res, next) => {
   res.locals.h = h;
   res.locals.v = VERSION_ESTATICOS;
+  res.locals.kurankoModo = require('./stock').config().modo === 'kuranko';
   res.locals.user = req.session.user || null;
   res.locals.ruta = req.path;
   res.locals.flash = req.session.flash || null;
@@ -98,5 +99,6 @@ migrate()
   .then(() => app.listen(PORT, () => {
     console.log(`Servicios del taller en http://localhost:${PORT}`);
     require('./nube').iniciar();
+    require('./kuranko-clientes').iniciar();
   }))
   .catch((e) => { console.error('No se pudo iniciar:', e.message); process.exit(1); });

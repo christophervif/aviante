@@ -7,7 +7,7 @@ const stock = require('./stock');
 const SELECT_ORDEN = `
   SELECT o.*,
          c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.email AS cliente_email,
-         c.documento AS cliente_documento,
+         c.documento AS cliente_documento, c.kuranko_id AS cliente_kuranko_id, c.kommo_id AS cliente_kommo_id, c.kuranko_revisado_en AS cliente_kuranko_revisado_en,
          COALESCE(e.tipo, 'motor') AS equipo_tipo, COALESCE(e.marca, smb.nombre) AS equipo_marca, COALESCE(e.modelo, smm.nombre) AS equipo_modelo,
          e.serial AS equipo_serial, e.color AS equipo_color, e.detalles AS equipo_detalles,
          e.placa AS equipo_placa, e.anio AS equipo_anio,

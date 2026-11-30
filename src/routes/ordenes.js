@@ -195,6 +195,12 @@ router.post('/ordenes', async (req, res) => {
     if (r.avisos && r.avisos.length) req.flash('aviso', r.avisos.join(' '));
   }
 
+  // Cliente nuevo: si ya existe en Kuranko (mismo DNI/RUC o teléfono), queda vinculado con su Kommo
+  if (!Number.isInteger(parseInt(b.cliente_id, 10))) {
+    const o = await db.one('SELECT cliente_id FROM ordenes WHERE id = $1', [id]);
+    if (o) await require('../kuranko-clientes').sincronizar(o.cliente_id).catch(() => {});
+  }
+
   if (!req.session.flash) req.flash('ok', `Orden ${h.numeroOrden(id)} creada.`);
   res.redirect(`/ordenes/${id}`);
 });
@@ -204,6 +210,12 @@ router.post('/ordenes', async (req, res) => {
 router.get('/ordenes/:id', async (req, res) => {
   const o = await cargar(req, res);
   if (!o) return;
+  // Si al cliente le falta Kuranko o Kommo, se revisa (como mucho cada 10 minutos) para mostrarlo al día
+  if ((!o.cliente_kuranko_id || !o.cliente_kommo_id) && stock.config().modo === 'kuranko'
+      && (!o.cliente_kuranko_revisado_en || Date.now() - new Date(o.cliente_kuranko_revisado_en) > 10 * 60 * 1000)) {
+    const k = await require('../kuranko-clientes').sincronizar(o.cliente_id).catch(() => null);
+    if (k) { o.cliente_kuranko_id = k.kuranko_id; o.cliente_kommo_id = k.kommo_id; }
+  }
   const [catalogo, mecs, tarifa] = await Promise.all([
     db.many(`SELECT s.*, (SELECT count(*)::int FROM catalogo_items i WHERE i.servicio_id = s.id) AS n_items,
                (SELECT count(*)::int FROM paquete_trabajos pt WHERE pt.paquete_id = s.id) AS n_trabajos,

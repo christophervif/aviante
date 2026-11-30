@@ -172,7 +172,7 @@ async function kurankoProductos(c, valor, porSku) {
 }
 
 // Clientes de Kuranko (solo lectura) para elegirlos al crear una orden
-async function kurankoClientes(c, valor, limite = 10) {
+async function kurankoClientes(c, valor, limite = 10, desde = 0) {
   const params = [];
   let where = "EXISTS (SELECT 1 FROM party_roles r WHERE r.party_id = p.id AND r.role = 'customer')";
   const digitos = String(valor).replace(/\D/g, '');
@@ -186,35 +186,39 @@ async function kurankoClientes(c, valor, limite = 10) {
     conds.push("REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '-', ''), '+', '') LIKE ?", 'p.document_number LIKE ?');
     params.push(`%${digitos}%`, `%${digitos}%`);
   }
-  if (!conds.length) return [];
-  where += ` AND (${conds.join(' OR ')})`;
+  if (conds.length) where += ` AND (${conds.join(' OR ')})`;
+  else if (String(valor).trim()) return [];
   const rows = await leerMysql(c, `
     SELECT p.id,
            TRIM(IF(p.is_company = 1 AND COALESCE(p.business_name, '') <> '', p.business_name, CONCAT_WS(' ', p.first_name, p.last_name))) AS nombre,
-           p.phone AS telefono, p.document_number AS documento, p.email, p.address AS direccion
+           p.phone AS telefono, p.document_number AS documento, p.email, p.address AS direccion, p.kommo_id
       FROM parties p
      WHERE ${where}
-     ORDER BY p.updated_at DESC
-     LIMIT ${Number(limite) || 10}`, params);
-  // Kuranko a veces tiene el mismo cliente repetido: se muestra uno por teléfono (el que tiene documento)
+     ORDER BY ${conds.length ? 'p.updated_at DESC' : "(nombre REGEXP '^[[:alpha:]]') DESC, nombre"}
+     LIMIT ${Number(limite) || 10} OFFSET ${Number(desde) || 0}`, params);
+  // Kuranko a veces tiene el mismo cliente repetido: se muestra uno por teléfono (mejor el que tiene Kommo y documento)
   const porTel = new Map();
   const unicos = [];
   for (const r of rows) {
     const t = String(r.telefono || '').replace(/\D/g, '').slice(-9);
     if (t.length < 6) { unicos.push(r); continue; }
     const previo = porTel.get(t);
-    if (!previo) { porTel.set(t, r); unicos.push(r); } else if (!previo.documento && r.documento) {
+    const puntos = (x) => (x.kommo_id ? 2 : 0) + (x.documento ? 1 : 0);
+    if (!previo) { porTel.set(t, r); unicos.push(r); } else if (puntos(r) > puntos(previo)) {
       unicos[unicos.indexOf(previo)] = r; porTel.set(t, r);
     }
   }
-  return unicos.map((r) => ({
+  const lista = unicos.map((r) => ({
     kuranko_id: Number(r.id),
-    nombre: (r.nombre || '').replace(/\s+/g, ' ').trim() || `Cliente Kuranko ${r.id}`,
+    nombre: (r.nombre || '').replace(/[\u200B-\u200F\uFE00-\uFE0F\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').trim() || `Cliente Kuranko ${r.id}`,
     telefono: r.telefono || null,
     documento: r.documento || null,
     email: r.email || null,
     direccion: r.direccion || null,
+    kommo_id: r.kommo_id ? String(r.kommo_id).trim() || null : null,
   }));
+  lista.crudos = rows.length;
+  return lista;
 }
 
 async function clienteKuranko(id) {
@@ -223,12 +227,73 @@ async function clienteKuranko(id) {
   const rows = await leerMysql(c, `
     SELECT p.id,
            TRIM(IF(p.is_company = 1 AND COALESCE(p.business_name, '') <> '', p.business_name, CONCAT_WS(' ', p.first_name, p.last_name))) AS nombre,
-           p.phone AS telefono, p.document_number AS documento, p.email, p.address AS direccion
+           p.phone AS telefono, p.document_number AS documento, p.email, p.address AS direccion, p.kommo_id
       FROM parties p WHERE p.id = ?`, [Number(id) || 0]);
   const r = rows[0];
   if (!r) return null;
-  return { kuranko_id: Number(r.id), nombre: (r.nombre || '').replace(/\s+/g, ' ').trim() || `Cliente Kuranko ${r.id}`,
-    telefono: r.telefono || null, documento: r.documento || null, email: r.email || null, direccion: r.direccion || null };
+  return { kuranko_id: Number(r.id), nombre: (r.nombre || '').replace(/[\u200B-\u200F\uFE00-\uFE0F\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').trim() || `Cliente Kuranko ${r.id}`,
+    telefono: r.telefono || null, documento: r.documento || null, email: r.email || null, direccion: r.direccion || null,
+    kommo_id: r.kommo_id ? String(r.kommo_id).trim() || null : null };
+}
+
+// Todas las cuentas de Kuranko con el mismo DNI/RUC (o, si no tiene documento, el mismo teléfono).
+// Sirve para avisar cuando hay cuentas repetidas y elegir cuál usar.
+async function cuentasKurankoPorDatos({ documento, telefono }) {
+  const c = config();
+  if (c.modo !== 'kuranko') return [];
+  const doc = String(documento || '').replace(/\D/g, '');
+  const tel = String(telefono || '').replace(/\D/g, '').slice(-9);
+  let cond = null;
+  let param = null;
+  if (doc.length >= 8) { cond = "REPLACE(REPLACE(p.document_number, ' ', ''), '-', '') = ?"; param = doc; }
+  else if (tel.length >= 9) { cond = "RIGHT(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '-', ''), '+', ''), 9) = ?"; param = tel; }
+  if (!cond) return [];
+  const rows = await leerMysql(c, `
+    SELECT p.id,
+           TRIM(IF(p.is_company = 1 AND COALESCE(p.business_name, '') <> '', p.business_name, CONCAT_WS(' ', p.first_name, p.last_name))) AS nombre,
+           p.phone AS telefono, p.document_number AS documento, p.kommo_id, p.updated_at
+      FROM parties p
+     WHERE EXISTS (SELECT 1 FROM party_roles r WHERE r.party_id = p.id AND r.role = 'customer') AND ${cond}
+     ORDER BY (COALESCE(p.kommo_id, '') <> '') DESC, p.updated_at DESC
+     LIMIT 10`, [param]);
+  return rows.map((r) => ({ kuranko_id: Number(r.id), nombre: (r.nombre || '').trim() || `Cliente Kuranko ${r.id}`,
+    telefono: r.telefono || null, documento: r.documento || null,
+    kommo_id: r.kommo_id ? String(r.kommo_id).trim() || null : null, actualizado: r.updated_at,
+    por: doc.length >= 8 ? 'documento' : 'telefono' }));
+}
+
+// Busca en Kuranko al mismo cliente por DNI/RUC (primero) o por teléfono. Devuelve el id de Kuranko o null.
+async function buscarClienteKurankoPorDatos({ documento, telefono }) {
+  const c = config();
+  if (c.modo !== 'kuranko') return null;
+  const doc = String(documento || '').replace(/\D/g, '');
+  const tel = String(telefono || '').replace(/\D/g, '').slice(-9);
+  const base = `SELECT p.id FROM parties p
+    WHERE EXISTS (SELECT 1 FROM party_roles r WHERE r.party_id = p.id AND r.role = 'customer')`;
+  // Si hay varios (Kuranko tiene repetidos), se prefiere el que ya tiene Kommo
+  const orden = "ORDER BY (COALESCE(p.kommo_id, '') <> '') DESC, p.updated_at DESC LIMIT 1";
+  if (doc.length >= 8) {
+    const r = await leerMysql(c, `${base} AND REPLACE(REPLACE(p.document_number, ' ', ''), '-', '') = ? ${orden}`, [doc]);
+    if (r[0]) return Number(r[0].id);
+  }
+  if (tel.length >= 9) {
+    const r = await leerMysql(c, `${base} AND RIGHT(REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '-', ''), '+', ''), 9) = ? ${orden}`, [tel]);
+    if (r[0]) return Number(r[0].id);
+  }
+  return null;
+}
+
+// Lista de clientes de Kuranko para la pantalla Clientes (con o sin búsqueda), y el total
+async function listarClientes(texto, limite = 50, desde = 0) {
+  const c = config();
+  if (c.modo !== 'kuranko') return null;
+  const q = String(texto || '').trim();
+  const clientes = await kurankoClientes(c, q, limite, desde);
+  const crudos = clientes.crudos;
+  const [t] = await leerMysql(c, `SELECT count(*) AS n FROM parties p
+    WHERE EXISTS (SELECT 1 FROM party_roles r WHERE r.party_id = p.id AND r.role = 'customer')`, []);
+  // hayMas: si se llenó la página, puede haber más (se cuenta antes de quitar repetidos)
+  return { clientes, total: Number(t.n), hayMas: crudos >= limite };
 }
 
 async function buscarClientes(texto) {
@@ -350,4 +415,4 @@ async function diagnostico() {
   return info;
 }
 
-module.exports = { buscar, porSku, buscarClientes, clienteKuranko, diagnostico, config, _construirSql: construirSql };
+module.exports = { buscar, porSku, buscarClientes, listarClientes, clienteKuranko, buscarClienteKurankoPorDatos, cuentasKurankoPorDatos, diagnostico, config, _construirSql: construirSql };

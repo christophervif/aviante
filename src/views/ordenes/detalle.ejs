@@ -18,6 +18,7 @@
     <h1 class="orden-num"><%= o.numero %> <%- include('../partials/estado', { estado: o.estado }) %></h1>
     <div class="orden-sub">
       <a href="/clientes/<%= o.cliente_id %>"><b><%= o.cliente_nombre %></b></a>
+      <%- include('../partials/kommo', { kommo: o.cliente_kommo_id, kuranko: o.cliente_kuranko_id }) %>
       <% if (o.cliente_telefono) { %> · <a href="tel:<%= o.cliente_telefono %>"><%= o.cliente_telefono %></a><% } %>
     </div>
     <div class="orden-sub">

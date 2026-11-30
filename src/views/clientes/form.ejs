@@ -4,7 +4,7 @@
   <div class="grid-2">
     <label>Nombre *<input name="nombre" value="<%= c.nombre || '' %>" required></label>
     <label>Teléfono / WhatsApp<input name="telefono" type="tel" inputmode="tel" value="<%= c.telefono || '' %>"></label>
-    <label>Documento<input name="documento" value="<%= c.documento || '' %>"></label>
+    <label>DNI o RUC<input name="documento" inputmode="numeric" placeholder="8 dígitos (DNI) u 11 (RUC)" value="<%= c.documento || '' %>"></label>
     <label>Correo<input name="email" type="email" value="<%= c.email || '' %>"></label>
   </div>
   <div class="grid-2">

@@ -159,11 +159,18 @@ function waLink(tel, texto) {
   return n ? `https://wa.me/${n}?text=${t}` : `https://wa.me/?text=${t}`;
 }
 
+// DNI (8 dígitos), RUC (11) o carné de extranjería (9 o 12)
+function tipoDocumento(d) {
+  const n = String(d || '').replace(/\D/g, '').length;
+  return n === 8 ? 'DNI' : n === 11 ? 'RUC' : n === 9 || n === 12 ? 'CE' : 'Doc.';
+}
+
 function nombreTaller() {
   return process.env.TALLER_NOMBRE || 'Aviante';
 }
 
 module.exports = {
+  tipoDocumento,
   dinero, cantidad, miles, fecha, dia, isoDia, numeroOrden,
   ESTADOS, ESTADO, ESTADOS_ACTIVOS, estadoLabel,
   setTipos, tipos, tipo, tipoLabel, checklistDe, CHECK_VALORES, checkLabel,
