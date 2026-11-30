@@ -2,6 +2,9 @@
  * Conector de SOLO LECTURA al inventario del sistema de ventas.
  *
  * Modos (se elige solo según las variables de entorno):
+ *   - "kuranko": KRNKDATABASE_URL = mysql://... del sistema Kuranko (o STOCK_DATABASE_URL MySQL sin STOCK_TABLA).
+ *             Productos tipo simple o variación con la etiqueta STOCK_ETIQUETA (por defecto "Ebike"),
+ *             stock disponible en almacenes y tienda propios, y búsqueda de clientes de Kuranko.
  *   - "db":   STOCK_DATABASE_URL  -> consulta directa a la BD del sistema de ventas
  *             (postgres://... o mysql://...). Siempre dentro de una transacción READ ONLY.
  *   - "api":  STOCK_API_URL (+ STOCK_API_KEY) -> llama a un endpoint HTTP que devuelve productos.
@@ -25,7 +28,7 @@ function env(k, def) {
 function config() {
   const c = {
     modo: env('STOCK_MODO', null),
-    url: env('STOCK_DATABASE_URL', null),
+    url: env('KRNKDATABASE_URL', env('STOCK_DATABASE_URL', null)),
     apiUrl: env('STOCK_API_URL', null),
     apiKey: env('STOCK_API_KEY', null),
     apiHeader: env('STOCK_API_HEADER', 'Authorization'),
@@ -37,8 +40,13 @@ function config() {
     colPrecio: env('STOCK_COL_PRECIO', 'price'),
     filtro: env('STOCK_FILTRO_SQL', null), // ej: active = true
     ssl: env('STOCK_DATABASE_SSL', 'false') === 'true',
+    etiquetas: env('STOCK_ETIQUETA', 'Ebike').split(',').map((x) => x.trim()).filter(Boolean),
   };
-  if (!c.modo) c.modo = c.url ? 'db' : c.apiUrl ? 'api' : 'demo';
+  if (!c.modo) {
+    // Base MySQL sin tabla indicada = sistema de ventas Kuranko
+    if (env('KRNKDATABASE_URL', null) || (c.url && esMysql(c.url) && !process.env.STOCK_TABLA)) c.modo = 'kuranko';
+    else c.modo = c.url ? 'db' : c.apiUrl ? 'api' : 'demo';
+  }
   return c;
 }
 
@@ -53,6 +61,7 @@ function normalizar(p) {
     nombre: String(p.nombre ?? ''),
     stock: num(p.stock),
     precio: num(p.precio),
+    ...(p.ubicaciones ? { ubicaciones: String(p.ubicaciones) } : {}),
   };
 }
 
@@ -98,29 +107,143 @@ function construirSql(c, mysql, porSku) {
   };
 }
 
+// Consulta de solo lectura en MySQL (siempre dentro de una transacción READ ONLY)
+async function leerMysql(c, sql, params) {
+  if (!myPool) {
+    const mysql2 = require('mysql2/promise');
+    myPool = mysql2.createPool({ uri: c.url, connectionLimit: 3, connectTimeout: 8000, ...(c.ssl ? { ssl: { rejectUnauthorized: false } } : {}) });
+  }
+  const conn = await myPool.getConnection();
+  try {
+    await conn.query('START TRANSACTION READ ONLY');
+    const [rows] = await conn.query(sql, params);
+    await conn.query('COMMIT');
+    return rows;
+  } catch (e) {
+    await conn.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
+/* ---------- Modo Kuranko (sistema de ventas propio, MySQL) ---------- */
+
+// Ubicaciones propias de donde el taller puede sacar repuestos (no consignación ni cuarentena)
+const K_PROPIAS = "l.is_active = 1 AND l.type IN ('warehouse', 'store') AND UPPER(l.name) <> 'CUARENTENA'";
+
+// Palabras de búsqueda: cada una debe aparecer (en cualquier orden). "bateria bosch" encuentra "Bosch - Batería".
+function palabras(q) {
+  return String(q).trim().split(/\s+/).filter(Boolean).slice(0, 6);
+}
+
+async function kurankoProductos(c, valor, porSku) {
+  const params = [];
+  let where = `pv.deleted_at IS NULL AND p.deleted_at IS NULL AND pv.status = 'active'
+      AND pv.product_type IN ('simple', 'variation')`;
+  if (porSku) {
+    where += ' AND pv.sku = ?';
+    params.push(valor);
+  } else {
+    if (c.etiquetas.length) {
+      where += ` AND EXISTS (SELECT 1 FROM product_product_tag pt JOIN product_tags t ON t.id = pt.product_tag_id
+                   WHERE pt.product_id = p.id AND t.name IN (${c.etiquetas.map(() => '?').join(',')}))`;
+      params.push(...c.etiquetas);
+    }
+    for (const w of palabras(valor)) {
+      where += " AND CONCAT_WS(' ', p.name, pv.name, pv.sku) LIKE ?";
+      params.push(`%${w}%`);
+    }
+  }
+  return leerMysql(c, `
+    SELECT pv.sku,
+           COALESCE(NULLIF(TRIM(pv.name), ''), p.name) AS nombre,
+           COALESCE(NULLIF(pv.sale_price, 0), pv.regular_price) AS precio,
+           (SELECT COALESCE(SUM(ls.quantity - ls.reserved_quantity), 0)
+              FROM location_stocks ls JOIN locations l ON l.id = ls.location_id
+             WHERE ls.product_variation_id = pv.id AND ${K_PROPIAS}) AS stock,
+           (SELECT GROUP_CONCAT(CONCAT(l.name, ': ', ls.quantity) ORDER BY l.id SEPARATOR ' · ')
+              FROM location_stocks ls JOIN locations l ON l.id = ls.location_id
+             WHERE ls.product_variation_id = pv.id AND ls.quantity > 0 AND l.is_active = 1) AS ubicaciones
+      FROM product_variations pv JOIN products p ON p.id = pv.product_id
+     WHERE ${where}
+     ORDER BY nombre
+     LIMIT ${porSku ? 1 : LIMITE}`, params);
+}
+
+// Clientes de Kuranko (solo lectura) para elegirlos al crear una orden
+async function kurankoClientes(c, valor, limite = 10) {
+  const params = [];
+  let where = "EXISTS (SELECT 1 FROM party_roles r WHERE r.party_id = p.id AND r.role = 'customer')";
+  const digitos = String(valor).replace(/\D/g, '');
+  const conds = [];
+  const ws = palabras(valor);
+  if (ws.length) {
+    conds.push('(' + ws.map(() => "CONCAT_WS(' ', p.first_name, p.last_name, p.business_name) LIKE ?").join(' AND ') + ')');
+    params.push(...ws.map((w) => `%${w}%`));
+  }
+  if (digitos.length >= 4) {
+    conds.push("REPLACE(REPLACE(REPLACE(p.phone, ' ', ''), '-', ''), '+', '') LIKE ?", 'p.document_number LIKE ?');
+    params.push(`%${digitos}%`, `%${digitos}%`);
+  }
+  if (!conds.length) return [];
+  where += ` AND (${conds.join(' OR ')})`;
+  const rows = await leerMysql(c, `
+    SELECT p.id,
+           TRIM(IF(p.is_company = 1 AND COALESCE(p.business_name, '') <> '', p.business_name, CONCAT_WS(' ', p.first_name, p.last_name))) AS nombre,
+           p.phone AS telefono, p.document_number AS documento, p.email, p.address AS direccion
+      FROM parties p
+     WHERE ${where}
+     ORDER BY p.updated_at DESC
+     LIMIT ${Number(limite) || 10}`, params);
+  // Kuranko a veces tiene el mismo cliente repetido: se muestra uno por teléfono (el que tiene documento)
+  const porTel = new Map();
+  const unicos = [];
+  for (const r of rows) {
+    const t = String(r.telefono || '').replace(/\D/g, '').slice(-9);
+    if (t.length < 6) { unicos.push(r); continue; }
+    const previo = porTel.get(t);
+    if (!previo) { porTel.set(t, r); unicos.push(r); } else if (!previo.documento && r.documento) {
+      unicos[unicos.indexOf(previo)] = r; porTel.set(t, r);
+    }
+  }
+  return unicos.map((r) => ({
+    kuranko_id: Number(r.id),
+    nombre: (r.nombre || '').replace(/\s+/g, ' ').trim() || `Cliente Kuranko ${r.id}`,
+    telefono: r.telefono || null,
+    documento: r.documento || null,
+    email: r.email || null,
+    direccion: r.direccion || null,
+  }));
+}
+
+async function clienteKuranko(id) {
+  const c = config();
+  if (c.modo !== 'kuranko') return null;
+  const rows = await leerMysql(c, `
+    SELECT p.id,
+           TRIM(IF(p.is_company = 1 AND COALESCE(p.business_name, '') <> '', p.business_name, CONCAT_WS(' ', p.first_name, p.last_name))) AS nombre,
+           p.phone AS telefono, p.document_number AS documento, p.email, p.address AS direccion
+      FROM parties p WHERE p.id = ?`, [Number(id) || 0]);
+  const r = rows[0];
+  if (!r) return null;
+  return { kuranko_id: Number(r.id), nombre: (r.nombre || '').replace(/\s+/g, ' ').trim() || `Cliente Kuranko ${r.id}`,
+    telefono: r.telefono || null, documento: r.documento || null, email: r.email || null, direccion: r.direccion || null };
+}
+
+async function buscarClientes(texto) {
+  const c = config();
+  const q = String(texto || '').trim();
+  if (c.modo !== 'kuranko' || q.length < 2) return [];
+  return kurankoClientes(c, q);
+}
+
 async function consultarDb(c, valor, porSku) {
   const mysql = esMysql(c.url);
   const { sql, repetir } = construirSql(c, mysql, porSku);
   const param = porSku ? valor : `%${valor}%`;
 
-  if (mysql) {
-    if (!myPool) {
-      const mysql2 = require('mysql2/promise');
-      myPool = mysql2.createPool({ uri: c.url, connectionLimit: 3, ...(c.ssl ? { ssl: { rejectUnauthorized: false } } : {}) });
-    }
-    const conn = await myPool.getConnection();
-    try {
-      await conn.query('START TRANSACTION READ ONLY');
-      const [rows] = await conn.query(sql, Array(repetir).fill(param));
-      await conn.query('COMMIT');
-      return rows;
-    } catch (e) {
-      await conn.query('ROLLBACK').catch(() => {});
-      throw e;
-    } finally {
-      conn.release();
-    }
-  }
+  if (mysql) return leerMysql(c, sql, Array(repetir).fill(param));
 
   if (!pgPool) {
     const { Pool } = require('pg');
@@ -182,7 +305,8 @@ async function buscar(texto) {
 
 async function buscarCon(c, q) {
   let rows;
-  if (c.modo === 'db') rows = await consultarDb(c, q, false);
+  if (c.modo === 'kuranko') rows = await kurankoProductos(c, q, false);
+  else if (c.modo === 'db') rows = await consultarDb(c, q, false);
   else if (c.modo === 'api') rows = await consultarApi(c, q);
   else rows = demo.buscar(q);
   return rows.map(normalizar);
@@ -193,7 +317,8 @@ async function porSku(sku) {
   if (!s) return null;
   const c = config();
   let rows;
-  if (c.modo === 'db') rows = await consultarDb(c, s, true);
+  if (c.modo === 'kuranko') rows = await kurankoProductos(c, s, true);
+  else if (c.modo === 'db') rows = await consultarDb(c, s, true);
   else if (c.modo === 'api') rows = (await consultarApi(c, s)).filter((p) => String(p.sku) === s);
   else rows = demo.buscar(s).filter((p) => p.sku === s);
   return rows[0] ? normalizar(rows[0]) : null;
@@ -204,7 +329,9 @@ async function diagnostico() {
   const c = config();
   const info = {
     modo: c.modo,
-    detalle: c.modo === 'db'
+    detalle: c.modo === 'kuranko'
+      ? `Kuranko (MySQL) · productos simples y variaciones con etiqueta ${c.etiquetas.join(', ') || '(todas)'} · stock de almacenes y tienda propios · clientes de Kuranko`
+      : c.modo === 'db'
       ? `${esMysql(c.url) ? 'MySQL' : 'PostgreSQL'} · tabla ${c.tabla} (sku: ${c.colSku}, nombre: ${c.colNombre}, stock: ${c.colStock}, precio: ${c.colPrecio})`
       : c.modo === 'api' ? `API ${new URL(c.apiUrl).origin}` : 'Productos de ejemplo (no conectado a tu sistema de ventas)',
     ok: false,
@@ -213,7 +340,7 @@ async function diagnostico() {
   };
   try {
     const t0 = Date.now();
-    const prueba = process.env.STOCK_TEXTO_PRUEBA || (c.modo === 'db' ? '' : c.modo === 'api' ? 'a' : 'cadena');
+    const prueba = process.env.STOCK_TEXTO_PRUEBA || (c.modo === 'db' || c.modo === 'kuranko' ? '' : c.modo === 'api' ? 'a' : 'cadena');
     info.muestra = (await buscarCon(c, prueba)).slice(0, 5);
     info.ok = true;
     info.mensaje = `Responde en ${Date.now() - t0} ms`;
@@ -223,4 +350,4 @@ async function diagnostico() {
   return info;
 }
 
-module.exports = { buscar, porSku, diagnostico, config, _construirSql: construirSql };
+module.exports = { buscar, porSku, buscarClientes, clienteKuranko, diagnostico, config, _construirSql: construirSql };

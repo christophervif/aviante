@@ -622,3 +622,7 @@ section[id^="sec-"], #presupuesto { scroll-margin-top: 12px; }
 .msj-tit { font-size: .72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--navy); margin-bottom: .2rem; }
 .msj-tit span { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .msj-txt { white-space: pre-line; }
+
+/* Datos que vienen del sistema de ventas Kuranko */
+.pill-kuranko { background: #e8eef6; color: var(--navy); font-size: .68rem; padding: .05rem .45rem; vertical-align: 1px; margin-left: .25rem; }
+.res-ubic { margin-top: .15rem; }

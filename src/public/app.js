@@ -21,6 +21,17 @@
     return data;
   }
 
+  // Cliente de Kuranko elegido en un buscador: se copia a este sistema y se usa el cliente local
+  async function clienteLocal(c) {
+    if (c.id) return c;
+    const r = await fetch(`/api/clientes/kuranko/${encodeURIComponent(c.kuranko_id)}`, { method: 'POST', headers: { Accept: 'application/json' } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'No se pudo traer el cliente de Kuranko');
+    return data.cliente;
+  }
+  const etiquetaKuranko = (c) => (c.origen === 'kuranko' ? ' <span class="pill pill-kuranko">Kuranko</span>' : '');
+  const avisoKuranko = (data) => (data.errorKuranko ? `<div class="res-vacio txt-rojo small">${esc(data.errorKuranko)}</div>` : '');
+
   /* ---------- Copiar al portapapeles ---------- */
   document.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-copiar]');
@@ -87,6 +98,7 @@
               ${p.stock === null ? '' : `<span class="pill ${sinStock ? 'pill-rojo' : 'pill-verde'}">${sinStock ? 'Sin stock' : 'Stock: ' + esc(p.stock)}</span>`}
               ${p.precio === null ? '' : `<span>${esc(dinero(p.precio))}</span>`}
             </div>
+            ${p.ubicaciones ? `<div class="res-ubic muted small">${esc(p.ubicaciones)}</div>` : ''}
           </div>
           <div class="res-accion">
             <input type="number" name="cantidad" value="1" min="0.01" step="any" aria-label="Cantidad">
@@ -241,17 +253,19 @@
     input.addEventListener('input', debounce(async () => {
       const q = input.value.trim();
       if (q.length < 2) { res.innerHTML = ''; return; }
-      const { clientes } = await getJSON('/api/clientes?q=' + encodeURIComponent(q));
+      const data = await getJSON('/api/clientes?q=' + encodeURIComponent(q));
+      const { clientes } = data;
       lista = clientes;
-      res.innerHTML = clientes.length
-        ? clientes.map((c, i) => `<button type="button" class="res-item" data-i="${i}"><span><b>${esc(c.nombre)}</b><br><span class="muted small">${esc(c.telefono || '')}</span></span></button>`).join('')
-        : '<div class="res-vacio">No existe. Créalo primero en Clientes.</div>';
+      res.innerHTML = (clientes.length
+        ? clientes.map((c, i) => `<button type="button" class="res-item" data-i="${i}"><span><b>${esc(c.nombre)}</b>${etiquetaKuranko(c)}<br><span class="muted small">${esc(c.telefono || '')}</span></span></button>`).join('')
+        : '<div class="res-vacio">No existe. Créalo primero en Clientes.</div>') + avisoKuranko(data);
     }, 250));
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
-    res.addEventListener('click', (ev) => {
+    res.addEventListener('click', async (ev) => {
       const b = ev.target.closest('.res-item');
       if (!b) return;
-      const c = lista[Number(b.dataset.i)];
+      let c = lista[Number(b.dataset.i)];
+      try { c = await clienteLocal(c); } catch (e) { alert(e.message); return; }
       hidden.value = c.id;
       elegido.innerHTML = `Nuevo propietario: <b>${esc(c.nombre)}</b>`;
       res.innerHTML = '';
@@ -390,22 +404,31 @@
       const q = buscarInput.value.trim();
       if (q.length < 2) { resultados.innerHTML = ''; return; }
       try {
-        const { clientes } = await getJSON('/api/clientes?q=' + encodeURIComponent(q));
+        const data = await getJSON('/api/clientes?q=' + encodeURIComponent(q));
+        const { clientes } = data;
+        if (buscarInput.value.trim() !== q) return;
         ultimos = clientes;
-        resultados.innerHTML = clientes.length
+        resultados.innerHTML = (clientes.length
           ? clientes.map((c, i) => `<button type="button" class="res-item res-cliente" data-i="${i}">
-              <span><b>${esc(c.nombre)}</b><br><span class="muted small">${esc([c.telefono, c.documento].filter(Boolean).join(' · '))}</span></span>
-              <span class="muted small">${c.n_equipos} equipo${c.n_equipos === 1 ? '' : 's'}</span></button>`).join('')
-          : '<div class="res-vacio">No existe. Usa “+ Cliente nuevo”.</div>';
+              <span><b>${esc(c.nombre)}</b>${etiquetaKuranko(c)}<br><span class="muted small">${esc([c.telefono, c.documento].filter(Boolean).join(' · '))}</span></span>
+              <span class="muted small">${c.origen === 'kuranko' ? '' : `${c.n_equipos} equipo${c.n_equipos === 1 ? '' : 's'}`}</span></button>`).join('')
+          : '<div class="res-vacio">No existe. Usa “+ Cliente nuevo”.</div>') + avisoKuranko(data);
       } catch (e) {
         resultados.innerHTML = `<div class="res-vacio txt-rojo">${esc(e.message)}</div>`;
       }
     }, 250);
     buscarInput.addEventListener('input', buscarClientes);
     buscarInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
-    resultados.addEventListener('click', (ev) => {
+    resultados.addEventListener('click', async (ev) => {
       const b = ev.target.closest('.res-cliente');
-      if (b) elegirCliente(ultimos[Number(b.dataset.i)]);
+      if (!b) return;
+      b.disabled = true;
+      try {
+        elegirCliente(await clienteLocal(ultimos[Number(b.dataset.i)]));
+      } catch (e) {
+        resultados.insertAdjacentHTML('beforeend', `<div class="res-vacio txt-rojo">${esc(e.message)}</div>`);
+        b.disabled = false;
+      }
     });
 
     // Motor (e-bike / motor eléctrico)
