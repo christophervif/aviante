@@ -73,7 +73,7 @@
   </section>
 
   <% if (o.informePublico) { %>
-    <a class="card card-link informe-pub" href="/t/<%= o.token %>/informe.pdf" target="_blank">
+    <a class="card card-link informe-pub" href="/t/<%= o.token %>/informe.pdf?v=<%= o.informeId %>" target="_blank">
       <div class="fila-entre"><div><b>Informe técnico</b><div class="muted small">PDF con el diagnóstico, los trabajos y las fotos</div></div><span class="btn btn-sm btn-accent">Descargar</span></div>
     </a>
   <% } %>

@@ -8,8 +8,8 @@
   </div>
   <% if (prev) { %>
     <div class="fila">
-      <a class="btn" href="/ordenes/<%= o.id %>/informe.pdf" target="_blank">Ver último PDF</a>
-      <a class="btn" href="/ordenes/<%= o.id %>/informe.pdf?descargar=1">Descargar</a>
+      <a class="btn" href="/ordenes/<%= o.id %>/informe.pdf?v=<%= new Date(prev.creado_en).getTime() %>" target="_blank">Ver PDF</a>
+      <a class="btn" href="/ordenes/<%= o.id %>/informe.pdf?v=<%= new Date(prev.creado_en).getTime() %>&descargar=1">Descargar</a>
     </div>
   <% } %>
 </div>
@@ -21,8 +21,8 @@
   <div class="flash flash-ok listo-informe">
     <b>Informe generado.</b>
     <span class="fila">
-      <a class="btn btn-sm btn-accent" href="/ordenes/<%= o.id %>/informe.pdf?inf=<%= prev.id %>" target="_blank">Ver PDF</a>
-      <a class="btn btn-sm" href="/ordenes/<%= o.id %>/informe.pdf?descargar=1">Descargar</a>
+      <a class="btn btn-sm btn-accent" href="/ordenes/<%= o.id %>/informe.pdf?v=<%= new Date(prev.creado_en).getTime() %>" target="_blank">Ver PDF</a>
+      <a class="btn btn-sm" href="/ordenes/<%= o.id %>/informe.pdf?v=<%= new Date(prev.creado_en).getTime() %>&descargar=1">Descargar</a>
       <% if (prev.publico) { %><a class="btn btn-sm btn-wa" target="_blank" rel="noopener" href="<%= h.waLink(o.cliente_telefono, `Hola ${o.cliente_nombre.split(' ')[0]}, te compartimos el informe técnico de tu servicio (${o.numero}) en ${h.nombreTaller()}: ${enlaceInforme}`) %>">Enviar por WhatsApp</a><% } %>
     </span>
   </div>
@@ -99,7 +99,7 @@
     <label class="check"><input type="checkbox" name="publico" value="1" <%= !prev || prev.publico ? 'checked' : '' %>> El cliente puede descargarlo desde su enlace</label>
     <div class="fila mt">
       <button class="btn btn-accent" type="submit">Generar informe PDF</button>
-      <span class="muted small">Se guarda una copia; si generas otro, el cliente ve el último.</span>
+      <span class="muted small">Si generas otro, reemplaza al anterior (también en OneDrive y en el enlace del cliente).</span>
     </div>
   </section>
 </form>

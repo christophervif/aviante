@@ -12,8 +12,9 @@ router.get('/t/:token', async (req, res) => {
   if (!o) return res.status(404).render('error', { titulo: 'Orden no encontrada', mensaje: 'Revisa el enlace que te enviamos.', publico: true });
   o.notas = o.notas.filter((n) => n.visible_cliente);
   o.fotos = o.fotos.filter((f) => f.visible_cliente);
-  const inf = await db.one('SELECT publico FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
+  const inf = await db.one('SELECT id, publico, creado_en FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
   o.informePublico = !!(inf && inf.publico);
+  o.informeId = inf ? new Date(inf.creado_en).getTime() : null; // cambia cada vez que se genera
   res.set('X-Robots-Tag', 'noindex');
   const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
   const garantia = await config.ajuste('texto_garantia', '');

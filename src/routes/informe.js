@@ -44,7 +44,7 @@ router.get('/ordenes/:id/informe', async (req, res) => {
   res.render('ordenes/informe', {
     o, contenido, original, prev, fotos, iaDisponible: IA.disponible(), hayBorrador: !!borrador,
     pdfDesactualizado: !!(prev && prev.firma && prev.firma !== Informe.firma(o)),
-    listo: !!req.query.listo, enlaceInforme: `${url}/t/${o.token}/informe.pdf`,
+    listo: !!req.query.listo, enlaceInforme: `${url}/t/${o.token}/informe.pdf${prev ? `?v=${new Date(prev.creado_en).getTime()}` : ''}`,
   });
 });
 
@@ -108,10 +108,20 @@ router.post('/ordenes/:id/informe', async (req, res) => {
   const original = await Informe.textosOriginales(o);
   const contenido = contenidoDe(b, original);
   const pdf = await Informe.generarPDF(o, contenido);
-  const inf = await db.one(
-    `INSERT INTO informes (orden_id, contenido, original, con_ia, pdf, publico, creado_por, firma)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [o.id, JSON.stringify(contenido), JSON.stringify(original), b.con_ia === '1', pdf, b.publico === '1', req.session.user.id, Informe.firma(o)]);
+  // Cada orden tiene un solo informe: el nuevo reemplaza al anterior (también en OneDrive, mismo nombre)
+  const datos = [o.id, JSON.stringify(contenido), JSON.stringify(original), b.con_ia === '1', pdf, b.publico === '1', req.session.user.id, Informe.firma(o)];
+  const prevInf = await ultimo(o.id);
+  let inf;
+  if (prevInf) {
+    inf = await db.one(
+      `UPDATE informes SET contenido = $2, original = $3, con_ia = $4, pdf = $5, publico = $6, creado_por = $7, firma = $8, creado_en = now()
+       WHERE id = $9 AND orden_id = $1 RETURNING id`, [...datos, prevInf.id]);
+    await db.query('DELETE FROM informes WHERE orden_id = $1 AND id <> $2', [o.id, prevInf.id]);
+  } else {
+    inf = await db.one(
+      `INSERT INTO informes (orden_id, contenido, original, con_ia, pdf, publico, creado_por, firma)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, datos);
+  }
   await db.query('UPDATE ordenes SET informe_borrador = NULL, informe_borrador_en = NULL WHERE id = $1', [o.id]);
   await Ordenes.nota(o.id, req.session.user.id, `Informe técnico generado${b.con_ia === '1' ? ' (textos mejorados con IA y revisados)' : ''}.`, { tipo: 'sistema' });
   await nube.encolar('informe', inf.id);
