@@ -70,10 +70,10 @@ function firma(o) {
 async function fotoLiviana(datos, anchoPt, altoPt) {
   try {
     const sharp = require('sharp');
-    const k = 250 / 72; // ~250 ppp: nítida en pantalla con zoom y al imprimir
+    const k = 300 / 72; // ~300 ppp: calidad de impresión, nítida con zoom
     return await sharp(datos).rotate()
       .resize(Math.round(anchoPt * k), Math.round(altoPt * k), { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 84, mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer();
+      .jpeg({ quality: 90, mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer();
   } catch (e) {
     return datos;
   }
