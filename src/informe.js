@@ -70,7 +70,7 @@ function firma(o) {
 async function fotoLiviana(datos, anchoPt, altoPt) {
   try {
     const sharp = require('sharp');
-    const k = 300 / 72; // ~300 ppp: calidad de impresión, nítida con zoom
+    const k = 600 / 72; // ~600 ppp (el doble de calidad de impresión); nunca más grande que la foto original
     return await sharp(datos).rotate()
       .resize(Math.round(anchoPt * k), Math.round(altoPt * k), { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 90, mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer();
