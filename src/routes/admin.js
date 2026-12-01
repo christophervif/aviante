@@ -98,7 +98,28 @@ router.get('/config', requireAdmin, async (req, res) => {
     retorno: require('../nube').urlRetorno(`${req.protocol}://${req.get('host')}`),
     garantia: await config.ajuste('texto_garantia', ''),
     iaDisponible: require('../ia').disponible(),
+    espacio: await require('../archivo').espacio(),
   });
+});
+
+// Archivo para ahorrar espacio en Railway
+router.post('/config/archivo', requireAdmin, async (req, res) => {
+  const meses = Math.max(0, Math.min(60, parseInt((req.body || {}).archivar_meses, 10) || 0));
+  await config.guardarAjuste('archivar_meses', meses);
+  req.flash('ok', meses ? `Se archivarán las órdenes cerradas hace más de ${meses} mes${meses === 1 ? '' : 'es'}.` : 'Archivo automático desactivado.');
+  res.redirect('/config#espacio');
+});
+router.post('/config/espacio/compactar', requireAdmin, async (req, res) => {
+  const r = await require('../archivo').compactar();
+  const mb = (b) => (b / 1048576).toFixed(1) + ' MB';
+  req.flash('ok', `Base de datos compactada: de ${mb(r.antes)} a ${mb(r.despues)}.`);
+  res.redirect('/config#espacio');
+});
+router.post('/config/archivo/ahora', requireAdmin, async (req, res) => {
+  const r = await require('../archivo').archivar();
+  if (r.omitido) req.flash('error', r.omitido);
+  else req.flash('ok', `Listo: ${r.fotos} foto(s) reducidas y ${r.pdfs} PDF liberados (${(r.liberado / 1048576).toFixed(1)} MB menos).`);
+  res.redirect('/config#espacio');
 });
 
 router.post('/config/tarifa', requireAdmin, async (req, res) => {

@@ -170,8 +170,10 @@ async function fotoMarcada(f) {
 
 async function armar(item) {
   if (item.tipo === 'foto' || item.tipo === 'foto_marcada') {
-    const f = await db.one('SELECT id, orden_id, datos, mime, ancho, alto, etapa, descripcion, anotaciones FROM orden_fotos WHERE id = $1', [item.ref_id]);
+    const f = await db.one('SELECT id, orden_id, datos, mime, ancho, alto, etapa, descripcion, anotaciones, archivada_en FROM orden_fotos WHERE id = $1', [item.ref_id]);
     if (!f) return null;
+    // Foto archivada: en Railway solo queda la versión reducida; el original de OneDrive no se toca
+    if (item.tipo === 'foto' && f.archivada_en) return { omitir: true };
     const carpeta = await carpetaOrden(f.orden_id);
     const base = `${carpeta}/Fotos/foto-${String(f.id).padStart(5, '0')}-${f.etapa}`;
     // Texto de la foto: descripción general + comentario de cada marca
@@ -186,7 +188,8 @@ async function armar(item) {
     return { ruta: `${base}-marcada.jpg`, datos: await fotoMarcada(f), tipo: 'image/jpeg', extra };
   }
   if (item.tipo === 'informe') {
-    const i = await db.one('SELECT id, orden_id, pdf FROM informes WHERE id = $1', [item.ref_id]);
+    const i = await db.one('SELECT id, orden_id, pdf, archivado_en FROM informes WHERE id = $1', [item.ref_id]);
+    if (i && !i.pdf && i.archivado_en) return { omitir: true }; // ya está en OneDrive
     if (!i || !i.pdf) return null;
     return { ruta: `${await carpetaOrden(i.orden_id)}/Informe-tecnico-${h.numeroOrden(i.orden_id)}.pdf`, datos: i.pdf, tipo: 'application/pdf' };
   }
@@ -215,6 +218,10 @@ async function procesar() {
         const a = await armar(item);
         if (!a) {
           await db.query(`UPDATE nube_cola SET estado = 'ok', error = 'Ya no existe', actualizado_en = now() WHERE id = $1`, [item.id]);
+          continue;
+        }
+        if (a.omitir) {
+          await db.query(`UPDATE nube_cola SET estado = 'ok', actualizado_en = now() WHERE id = $1`, [item.id]);
           continue;
         }
         await subir(a.ruta, a.datos, a.tipo);

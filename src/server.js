@@ -100,5 +100,6 @@ migrate()
     console.log(`Servicios del taller en http://localhost:${PORT}`);
     require('./nube').iniciar();
     require('./kuranko-clientes').iniciar();
+    require('./archivo').iniciar();
   }))
   .catch((e) => { console.error('No se pudo iniciar:', e.message); process.exit(1); });

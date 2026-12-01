@@ -114,7 +114,7 @@ router.post('/ordenes/:id/informe', async (req, res) => {
   let inf;
   if (prevInf) {
     inf = await db.one(
-      `UPDATE informes SET contenido = $2, original = $3, con_ia = $4, pdf = $5, publico = $6, creado_por = $7, firma = $8, creado_en = now()
+      `UPDATE informes SET contenido = $2, original = $3, con_ia = $4, pdf = $5, publico = $6, creado_por = $7, firma = $8, creado_en = now(), archivado_en = NULL
        WHERE id = $9 AND orden_id = $1 RETURNING id`, [...datos, prevInf.id]);
     await db.query('DELETE FROM informes WHERE orden_id = $1 AND id <> $2', [o.id, prevInf.id]);
   } else {
@@ -133,9 +133,10 @@ router.post('/ordenes/:id/informe', async (req, res) => {
 router.get('/ordenes/:id/informe.pdf', async (req, res) => {
   const ordenId = parseInt(req.params.id, 10) || 0;
   const infId = parseInt(req.query.inf, 10) || 0;
-  const inf = infId
+  let inf = infId
     ? await db.one('SELECT * FROM informes WHERE id = $1 AND orden_id = $2', [infId, ordenId])
     : await ultimo(ordenId);
+  if (inf && !inf.pdf && inf.archivado_en) inf.pdf = await Informe.pdfArchivado(inf).catch(() => null);
   if (!inf || !inf.pdf) return res.status(404).render('error', { titulo: 'Sin informe', mensaje: 'Esta orden aún no tiene informe técnico.' });
   const num = 'OS-' + String(inf.orden_id).padStart(4, '0');
   res.set('Content-Type', 'application/pdf');

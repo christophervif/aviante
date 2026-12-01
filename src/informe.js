@@ -66,6 +66,19 @@ function firma(o) {
   return require('crypto').createHash('sha1').update(JSON.stringify(datos)).digest('hex');
 }
 
+// Reduce una foto al tamaño en que se ve en el PDF (~170 ppp) y la comprime: el PDF pesa mucho menos
+async function fotoLiviana(datos, anchoPt, altoPt) {
+  try {
+    const sharp = require('sharp');
+    const k = 170 / 72;
+    return await sharp(datos).rotate()
+      .resize(Math.round(anchoPt * k), Math.round(altoPt * k), { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 72, mozjpeg: true }).toBuffer();
+  } catch (e) {
+    return datos;
+  }
+}
+
 async function generarPDF(o, contenido) {
   const doc = new PDFDocument({ size: 'A4', margins: { top: MARGEN, bottom: 56, left: MARGEN, right: MARGEN }, bufferPages: true,
     info: { Title: `Informe técnico ${o.numero} · ${h.nombreTaller()}`, Author: h.nombreTaller() } });
@@ -141,7 +154,7 @@ async function generarPDF(o, contenido) {
   if (conFoto) {
     const f = await db.one('SELECT foto FROM motores WHERE id = $1', [o.motor.id]);
     if (f && f.foto) {
-      try { doc.image(f.foto, MARGEN + (anchoCaja + 8) * 2 + anchoCaja - 66, y0 + 10, { fit: [58, 66], align: 'center', valign: 'center' }); } catch (e) { /* imagen no soportada */ }
+      try { doc.image(await fotoLiviana(f.foto, 58, 66), MARGEN + (anchoCaja + 8) * 2 + anchoCaja - 66, y0 + 10, { fit: [58, 66], align: 'center', valign: 'center' }); } catch (e) { /* imagen no soportada */ }
     }
   }
   doc.y = y0 + 96;
@@ -190,7 +203,7 @@ async function generarPDF(o, contenido) {
       const x = MARGEN;
       const y = doc.y;
       try {
-        doc.image(f.datos, x, y, { width: iw, height: ih });
+        doc.image(await fotoLiviana(f.datos, iw, ih), x, y, { width: iw, height: ih });
       } catch (e) {
         doc.rect(x, y, iw, ih).fill(C.niebla);
       }
@@ -292,5 +305,11 @@ async function generarPDF(o, contenido) {
   return fin;
 }
 
+// PDF de un informe archivado: se arma en el momento con los textos guardados (no se vuelve a guardar)
+async function pdfArchivado(inf) {
+  const o = await require('./ordenes').obtener(inf.orden_id);
+  return o ? generarPDF(o, inf.contenido || {}) : null;
+}
+
 module.exports = {
-  firma, partesRicas, textosOriginales, contextoIA, generarPDF };
+  pdfArchivado, firma, partesRicas, textosOriginales, contextoIA, generarPDF };

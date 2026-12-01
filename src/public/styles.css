@@ -661,3 +661,5 @@ label textarea, label input, label select { font-weight: 400; }
 .montos-pdf { display: grid; gap: .3rem; }
 .montos-pdf > div { display: flex; justify-content: space-between; gap: 1rem; font-size: .92rem; }
 .montos-pdf .montos-total { border-top: 1px solid var(--line); padding-top: .4rem; margin-top: .2rem; }
+.espacio-barras { display: grid; gap: .3rem; margin-bottom: .6rem; }
+.espacio-barras > div { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }

@@ -138,7 +138,7 @@
   });
 
   /* ---------- Subir fotos (se comprimen en el teléfono antes de enviarlas) ---------- */
-  const MAX_LADO = 1800;
+  const MAX_LADO = 1600;
 
   async function cargarImagen(file) {
     if (window.createImageBitmap) {
@@ -162,7 +162,7 @@
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     c.getContext('2d').drawImage(img, 0, 0, w, h);
-    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.8));
     if (!blob) throw new Error('No se pudo procesar la imagen');
     return { blob, w, h };
   }

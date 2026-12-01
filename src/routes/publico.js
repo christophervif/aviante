@@ -41,6 +41,7 @@ router.get('/t/:token/informe.pdf', async (req, res) => {
   if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return res.status(404).end();
   let inf = await db.one(`SELECT i.* FROM informes i JOIN ordenes o ON o.id = i.orden_id
                             WHERE o.token = $1 ORDER BY i.id DESC LIMIT 1`, [token]);
+  if (inf && inf.publico && !inf.pdf && inf.archivado_en) inf.pdf = await require('../informe').pdfArchivado(inf).catch(() => null);
   if (!inf || !inf.publico || !inf.pdf) return res.status(404).render('error', { titulo: 'Informe no disponible', mensaje: 'Este informe aún no está disponible.', publico: true });
   res.set('Content-Type', 'application/pdf');
   res.set('Cache-Control', 'no-store'); // siempre la versión más nueva
