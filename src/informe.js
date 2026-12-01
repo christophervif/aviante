@@ -56,12 +56,12 @@ function partesRicas(t) {
   return out.length ? out : [{ t: s, b: false }];
 }
 
-// Huella de lo que cambia los montos del PDF (precios, cantidades, aprobación): si cambia, se regenera
+// Huella de lo que lista el PDF (servicios, repuestos y trabajos hechos): si cambia, se avisa que hay que regenerarlo
 function firma(o) {
   const datos = {
-    s: o.servicios.map((x) => [x.descripcion, x.cantidad, x.precio_unit, x.horas, x.es_credito]),
-    r: o.repuestos.map((x) => [x.nombre, x.sku, x.cantidad, x.precio_unit]),
-    t: o.totales, e: o.escenarios, a: o.aprobado_en, x: o.rechazado_en, est: o.estado,
+    s: o.servicios.filter((x) => !x.es_credito).map((x) => x.descripcion),
+    r: o.repuestos.map((x) => [x.nombre, x.sku, x.cantidad]),
+    p: o.servicios.flatMap((x) => x.pasos || []).filter((p) => p.hecho_en).map((p) => p.descripcion),
   };
   return require('crypto').createHash('sha1').update(JSON.stringify(datos)).digest('hex');
 }
@@ -70,10 +70,10 @@ function firma(o) {
 async function fotoLiviana(datos, anchoPt, altoPt) {
   try {
     const sharp = require('sharp');
-    const k = 170 / 72;
+    const k = 250 / 72; // ~250 ppp: nítida en pantalla con zoom y al imprimir
     return await sharp(datos).rotate()
       .resize(Math.round(anchoPt * k), Math.round(altoPt * k), { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 72, mozjpeg: true }).toBuffer();
+      .jpeg({ quality: 84, mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer();
   } catch (e) {
     return datos;
   }
@@ -193,6 +193,14 @@ async function generarPDF(o, contenido) {
                                ORDER BY array_position(ARRAY['ingreso','diagnostico','proceso','entrega'], etapa), id`, [o.id]);
   if (fotos.length) {
     titulo('Registro fotográfico');
+    // Enlace a la página del cliente, donde las fotos se ven en tamaño completo y se pueden ampliar
+    if (o.token) {
+      const url = `${(process.env.APP_URL || 'https://portal.aviante.pe').replace(/\/$/, '')}/t/${o.token}`;
+      doc.fillColor(C.texto2).font('Helvetica').fontSize(8.5)
+        .text('Ver las fotos en alta calidad y ampliarlas: ', MARGEN, doc.y, { continued: true })
+        .fillColor(C.verdeOsc).text(url, { link: url, underline: true });
+      doc.moveDown(0.6);
+    }
     for (const f of fotos) {
       const txt = fotosTxt.get(f.id) || { descripcion: f.descripcion, marcas: (f.anotaciones || []).map((m) => m.texto) };
       const maxW = W * 0.62;
@@ -231,45 +239,20 @@ async function generarPDF(o, contenido) {
     }
   }
 
-  /* ---------- Repuestos y montos ---------- */
-  const lineas = [
-    ...o.servicios.map((s) => ({ d: s.descripcion, c: s.tarifa_hora !== null && s.horas ? h.horas(s.horas) : '', v: s.cantidad * s.precio_unit })),
-    ...o.repuestos.map((r) => ({ d: r.nombre + (r.sku ? `  (${r.sku})` : ''), c: `x${h.cantidad(r.cantidad)}`, v: r.cantidad * r.precio_unit })),
-  ];
-  if (lineas.length) {
-    titulo('Detalle de servicios y repuestos');
-    for (const l of lineas) {
+  /* ---------- Servicios y repuestos (sin precios: es un informe técnico) ---------- */
+  const servicios = o.servicios.filter((x) => !x.es_credito);
+  if (servicios.length || o.repuestos.length) {
+    titulo('Servicios y repuestos');
+    const fila = (d, c) => {
       asegurar(16);
       const y = doc.y;
-      doc.fillColor(C.tinta).font('Helvetica').fontSize(9).text(l.d, MARGEN, y, { width: W - 150 });
-      doc.fillColor(C.gris).text(l.c, MARGEN + W - 145, y, { width: 50, align: 'right' });
-      doc.fillColor(l.v < 0 ? C.verdeOsc : C.tinta).text(h.dinero(l.v), MARGEN + W - 90, y, { width: 90, align: 'right' });
+      doc.fillColor(C.tinta).font('Helvetica').fontSize(9).text(d, MARGEN, y, { width: W - 90 });
+      if (c) doc.fillColor(C.gris).text(c, MARGEN + W - 80, y, { width: 80, align: 'right' });
       doc.y = Math.max(doc.y, y + 13);
-    }
-    asegurar(40);
-    doc.moveTo(MARGEN, doc.y + 2).lineTo(MARGEN + W, doc.y + 2).lineWidth(0.7).strokeColor(C.linea).stroke();
-    doc.moveDown(0.5);
-    const fila = (t, v, bold) => {
-      const y = doc.y;
-      doc.fillColor(C.tinta).font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 11 : 9).text(t, MARGEN + W - 360, y, { width: 260, align: 'right' });
-      const yFin = doc.y;
-      doc.text(h.dinero(v), MARGEN + W - 90, y, { width: 90, align: 'right' });
-      doc.y = Math.max(yFin, y + (bold ? 16 : 13));
     };
-    if (o.totales.descuento) fila('Descuento', -o.totales.descuento);
-    const E = o.escenarios;
-    if (o.rechazado_en && E && E.hayTrabajo) {
-      fila('Presupuesto (no aprobado)', E.bruto);
-      fila('A pagar', E.siRechaza, true);
-    } else if (!o.aprobado_en && E && E.descuentaDiag) {
-      // Aún sin aprobar: se muestran los dos casos
-      fila('Presupuesto', E.bruto);
-      fila('Si apruebas (se descuenta el diagnóstico)', E.siAprueba, true);
-      fila('Si no apruebas (solo diagnóstico' + (E.hechosAparte.length ? ' y lo ya hecho' : '') + ')', E.siRechaza);
-    } else {
-      fila('Total', o.totales.total, true);
-    }
-    if (o.totales.anticipo) { fila('Abonado', -o.totales.anticipo); fila('Saldo', o.totales.saldo, true); }
+    servicios.forEach((x) => fila(x.descripcion, ''));
+    o.repuestos.forEach((r) => fila(r.nombre + (r.sku ? `  (${r.sku})` : ''), `x${h.cantidad(r.cantidad)}`));
+    doc.moveDown(0.4);
   }
 
   /* ---------- Recomendaciones, próximo servicio, garantía ---------- */
@@ -305,6 +288,27 @@ async function generarPDF(o, contenido) {
   return fin;
 }
 
+// El PDF de un informe: de Railway si quedó ahí (OneDrive desconectado), si no de OneDrive.
+// Si OneDrive falla, se arma en el momento con los textos guardados para que nunca quede sin informe.
+async function obtenerPdf(inf) {
+  if (inf.pdf) return inf.pdf;
+  if (inf.ruta_nube) {
+    try { return await require('./nube').descargar(inf.ruta_nube); } catch (e) { console.error('Informe desde OneDrive:', e.message); }
+  }
+  return pdfArchivado(inf);
+}
+
+// Lleva a OneDrive un PDF que todavía está guardado en Railway (y lo borra de Railway)
+async function moverANube(inf) {
+  const nube = require('./nube');
+  if (!inf.pdf || !(await nube.activa())) return false;
+  const ruta = await nube.rutaInforme(inf.orden_id);
+  if (!ruta) return false;
+  await nube.subir(ruta, inf.pdf, 'application/pdf');
+  await db.query('UPDATE informes SET pdf = NULL, ruta_nube = $2 WHERE id = $1', [inf.id, ruta]);
+  return true;
+}
+
 // PDF de un informe archivado: se arma en el momento con los textos guardados (no se vuelve a guardar)
 async function pdfArchivado(inf) {
   const o = await require('./ordenes').obtener(inf.orden_id);
@@ -312,4 +316,4 @@ async function pdfArchivado(inf) {
 }
 
 module.exports = {
-  pdfArchivado, firma, partesRicas, textosOriginales, contextoIA, generarPDF };
+  obtenerPdf, moverANube, pdfArchivado, firma, partesRicas, textosOriginales, contextoIA, generarPDF };

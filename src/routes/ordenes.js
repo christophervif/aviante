@@ -260,6 +260,11 @@ router.post('/ordenes/:id/estado', async (req, res) => {
   await Ordenes.nota(o.id, req.session.user.id,
     `${h.estadoLabel(o.estado)} → ${h.estadoLabel(nuevo)}${comentario ? ' · ' + comentario : ''}`,
     { tipo: 'estado', visible: true });
+  // Servicio terminado: el PDF del informe pasa a OneDrive y se borra del portal (sin hacer esperar)
+  if (['entregado', 'cancelado'].includes(nuevo)) {
+    const inf = await db.one('SELECT * FROM informes WHERE orden_id = $1 AND pdf IS NOT NULL ORDER BY id DESC LIMIT 1', [o.id]);
+    if (inf) require('../informe').moverANube(inf).catch((e) => console.error('Informe a OneDrive:', e.message));
+  }
   res.redirect(`/ordenes/${o.id}`);
 });
 

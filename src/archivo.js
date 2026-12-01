@@ -1,8 +1,8 @@
 // Archivo para ahorrar espacio en Railway.
-// En órdenes entregadas o canceladas hace más de N meses (Ajustes), y SOLO si ya tienen copia en OneDrive:
-//  - Las fotos se guardan en Railway en tamaño reducido (1000 px). El original completo queda en OneDrive.
-//    Se siguen viendo en el portal, en el enlace del cliente y en el informe, con sus marcas.
-//  - El PDF del informe se borra de Railway; si alguien lo abre, se vuelve a armar con los textos guardados.
+//  - PDF del informe: se guarda en el portal mientras el servicio está abierto; al entregar o cancelar
+//    la orden pasa a OneDrive y se borra del portal (se abre desde OneDrive).
+//  - Fotos de órdenes entregadas o canceladas hace más de N meses (Ajustes), SOLO si ya tienen copia en OneDrive:
+//    se guardan en el portal en tamaño reducido (1000 px); el original completo queda en OneDrive.
 // Se revisa una vez al día (y con el botón "Archivar ahora" en Ajustes).
 const db = require('./db');
 const config = require('./config');
@@ -19,15 +19,14 @@ const CERRADAS = `o.estado IN ('entregado', 'cancelado')
 async function archivar() {
   const nube = require('./nube');
   const meses = await mesesArchivo();
-  if (!meses) return { omitido: 'El archivo automático está desactivado.' };
   if (!(await nube.activa())) return { omitido: 'OneDrive no está conectado: no se archiva nada sin copia.' };
   const sharp = require('sharp');
   let fotos = 0;
   let pdfs = 0;
   let liberado = 0;
 
-  // Fotos con copia del original en OneDrive
-  const lista = await db.many(`SELECT f.id, f.ancho, f.alto, f.anotaciones, length(f.datos) AS peso
+  // Fotos con copia del original en OneDrive (si el archivo de fotos está activado)
+  const lista = !meses ? [] : await db.many(`SELECT f.id, f.ancho, f.alto, f.anotaciones, length(f.datos) AS peso
     FROM orden_fotos f JOIN ordenes o ON o.id = f.orden_id
     WHERE ${CERRADAS} AND f.archivada_en IS NULL
       AND EXISTS (SELECT 1 FROM nube_cola q WHERE q.tipo = 'foto' AND q.ref_id = f.id AND q.estado = 'ok' AND q.error IS NULL)
@@ -48,14 +47,17 @@ async function archivar() {
     }
   }
 
-  // PDFs con copia en OneDrive
-  const infs = await db.many(`SELECT i.id, length(i.pdf) AS peso FROM informes i JOIN ordenes o ON o.id = i.orden_id
-    WHERE ${CERRADAS} AND i.pdf IS NOT NULL AND i.archivado_en IS NULL
-      AND EXISTS (SELECT 1 FROM nube_cola q WHERE q.tipo = 'informe' AND q.ref_id = i.id AND q.estado = 'ok' AND q.error IS NULL)`, [meses]);
+  // PDFs de servicios terminados que aún están en el portal: pasan a OneDrive (sin importar los meses)
+  const infs = await db.many(`SELECT i.* FROM informes i JOIN ordenes o ON o.id = i.orden_id
+    WHERE o.estado IN ('entregado', 'cancelado') AND i.pdf IS NOT NULL`);
+  const Informe = require('./informe');
   for (const i of infs) {
-    await db.query('UPDATE informes SET pdf = NULL, archivado_en = now() WHERE id = $1', [i.id]);
-    pdfs++;
-    liberado += Number(i.peso) || 0;
+    try {
+      const peso = i.pdf.length;
+      if (await Informe.moverANube(i)) { pdfs++; liberado += peso; }
+    } catch (e) {
+      console.error('archivo pdf', i.id, e.message);
+    }
   }
   if (fotos || pdfs) console.log(`Archivo: ${fotos} fotos reducidas, ${pdfs} PDF liberados, ${(liberado / 1048576).toFixed(1)} MB`);
   await config.guardarAjuste('archivo_ultimo', JSON.stringify({ en: new Date().toISOString(), fotos, pdfs, liberado }));

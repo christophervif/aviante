@@ -60,9 +60,10 @@
     <button class="btn btn-sm" type="submit">Compactar base de datos</button>
     <span class="muted small">Devuelve el espacio de los PDF y fotos borrados o reemplazados.</span>
   </form>
-  <p class="muted small">En las órdenes <b>entregadas o canceladas</b> hace más del tiempo elegido, y solo si ya tienen copia en OneDrive: las fotos quedan en Railway en tamaño reducido (se siguen viendo con sus marcas, el original completo está en OneDrive) y el PDF se borra de Railway (si alguien lo abre, se vuelve a armar). Se revisa una vez al día.</p>
+  <p class="muted small"><b>Informes PDF:</b> se guardan aquí mientras el servicio está abierto. Al marcar la orden como <b>entregada o cancelada</b> pasan a OneDrive y se borran de Railway; desde entonces se abren directo de OneDrive.</p>
+  <p class="muted small"><b>Fotos:</b> en las órdenes entregadas o canceladas hace más del tiempo elegido, y solo si ya tienen copia en OneDrive, quedan en Railway en tamaño reducido (se siguen viendo con sus marcas; el original completo está en OneDrive). Se revisa una vez al día.</p>
   <form method="post" action="/config/archivo" class="fila">
-    <label class="fila">Archivar órdenes cerradas hace más de
+    <label class="fila">Reducir fotos de órdenes cerradas hace más de
       <select name="archivar_meses" style="width:auto">
         <% [[0,'Nunca'],[1,'1 mes'],[3,'3 meses'],[6,'6 meses'],[12,'12 meses']].forEach(([v,l]) => { %><option value="<%= v %>" <%= espacio.meses === v ? 'selected' : '' %>><%= l %></option><% }) %>
       </select>

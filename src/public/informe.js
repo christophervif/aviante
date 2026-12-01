@@ -117,3 +117,37 @@
     estado.className = 'small muted';
   });
 })();
+
+// Enviar el PDF por WhatsApp. En el celular se comparte el archivo directo (eliges WhatsApp en el menú);
+// en la computadora se descarga el PDF y se abre el chat del cliente para adjuntarlo.
+(function () {
+  'use strict';
+  const prueba = typeof File === 'function' ? new File(['x'], 'x.pdf', { type: 'application/pdf' }) : null;
+  const puedeCompartir = !!(prueba && navigator.canShare && navigator.canShare({ files: [prueba] }));
+  document.querySelectorAll('[data-enviar-pdf]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const pdf = b.dataset.enviarPdf;
+      if (!puedeCompartir) {
+        // Abrir el chat en el mismo clic (si no, el navegador lo bloquea) y descargar el PDF
+        if (b.dataset.wa) window.open(b.dataset.wa, '_blank', 'noopener');
+        const a = document.createElement('a');
+        a.href = pdf + (pdf.includes('?') ? '&' : '?') + 'descargar=1';
+        document.body.appendChild(a); a.click(); a.remove();
+        const ayuda = document.getElementById('ayuda-wa');
+        if (ayuda) { ayuda.hidden = false; ayuda.scrollIntoView({ block: 'nearest' }); }
+        return;
+      }
+      b.disabled = true;
+      try {
+        const r = await fetch(pdf);
+        if (!r.ok) throw new Error('No se pudo obtener el PDF');
+        const archivo = new File([await r.blob()], b.dataset.archivo || 'Informe.pdf', { type: 'application/pdf' });
+        await navigator.share({ files: [archivo], text: b.dataset.texto || '' });
+      } catch (e) {
+        if (e.name !== 'AbortError') alert(e.message);
+      } finally {
+        b.disabled = false;
+      }
+    });
+  });
+})();

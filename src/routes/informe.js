@@ -40,11 +40,10 @@ router.get('/ordenes/:id/informe', async (req, res) => {
     };
   }
   const fotos = await db.many('SELECT id, ancho, alto, etapa, anotaciones FROM orden_fotos WHERE orden_id = $1 AND visible_cliente ORDER BY id', [o.id]);
-  const url = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
   res.render('ordenes/informe', {
     o, contenido, original, prev, fotos, iaDisponible: IA.disponible(), hayBorrador: !!borrador,
     pdfDesactualizado: !!(prev && prev.firma && prev.firma !== Informe.firma(o)),
-    listo: !!req.query.listo, enlaceInforme: `${url}/t/${o.token}/informe.pdf${prev ? `?v=${new Date(prev.creado_en).getTime()}` : ''}`,
+    listo: !!req.query.listo,
   });
 });
 
@@ -109,22 +108,33 @@ router.post('/ordenes/:id/informe', async (req, res) => {
   const contenido = contenidoDe(b, original);
   const pdf = await Informe.generarPDF(o, contenido);
   // Cada orden tiene un solo informe: el nuevo reemplaza al anterior (también en OneDrive, mismo nombre)
-  const datos = [o.id, JSON.stringify(contenido), JSON.stringify(original), b.con_ia === '1', pdf, b.publico === '1', req.session.user.id, Informe.firma(o)];
+  // Mientras el servicio está abierto, el PDF queda en el portal (y se copia a OneDrive).
+  // Al entregar o cancelar la orden se borra del portal y se abre desde OneDrive.
+  const pdfRailway = pdf;
+  const rutaNube = (await nube.activa()) ? await nube.rutaInforme(o.id) : null;
+  const datos = [o.id, JSON.stringify(contenido), JSON.stringify(original), b.con_ia === '1', pdfRailway, false, req.session.user.id, Informe.firma(o), rutaNube];
   const prevInf = await ultimo(o.id);
   let inf;
   if (prevInf) {
     inf = await db.one(
-      `UPDATE informes SET contenido = $2, original = $3, con_ia = $4, pdf = $5, publico = $6, creado_por = $7, firma = $8, creado_en = now(), archivado_en = NULL
-       WHERE id = $9 AND orden_id = $1 RETURNING id`, [...datos, prevInf.id]);
+      `UPDATE informes SET contenido = $2, original = $3, con_ia = $4, pdf = $5, publico = $6, creado_por = $7, firma = $8, ruta_nube = $9,
+              creado_en = now(), archivado_en = NULL
+       WHERE id = $10 AND orden_id = $1 RETURNING id`, [...datos, prevInf.id]);
     await db.query('DELETE FROM informes WHERE orden_id = $1 AND id <> $2', [o.id, prevInf.id]);
   } else {
     inf = await db.one(
-      `INSERT INTO informes (orden_id, contenido, original, con_ia, pdf, publico, creado_por, firma)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, datos);
+      `INSERT INTO informes (orden_id, contenido, original, con_ia, pdf, publico, creado_por, firma, ruta_nube)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, datos);
   }
   await db.query('UPDATE ordenes SET informe_borrador = NULL, informe_borrador_en = NULL WHERE id = $1', [o.id]);
   await Ordenes.nota(o.id, req.session.user.id, `Informe técnico generado${b.con_ia === '1' ? ' (textos mejorados con IA y revisados)' : ''}.`, { tipo: 'sistema' });
-  await nube.encolar('informe', inf.id);
+  if (['entregado', 'cancelado'].includes(o.estado)) {
+    // Servicio terminado: va directo a OneDrive y no ocupa espacio en el portal
+    const guardado = await db.one('SELECT * FROM informes WHERE id = $1', [inf.id]);
+    await Informe.moverANube(guardado).catch(() => nube.encolar('informe', inf.id));
+  } else {
+    await nube.encolar('informe', inf.id);
+  }
   req.flash('ok', 'Informe técnico generado.');
   res.redirect(`/ordenes/${o.id}/informe?listo=${inf.id}`);
 });
@@ -136,8 +146,9 @@ router.get('/ordenes/:id/informe.pdf', async (req, res) => {
   let inf = infId
     ? await db.one('SELECT * FROM informes WHERE id = $1 AND orden_id = $2', [infId, ordenId])
     : await ultimo(ordenId);
-  if (inf && !inf.pdf && inf.archivado_en) inf.pdf = await Informe.pdfArchivado(inf).catch(() => null);
-  if (!inf || !inf.pdf) return res.status(404).render('error', { titulo: 'Sin informe', mensaje: 'Esta orden aún no tiene informe técnico.' });
+  if (!inf) return res.status(404).render('error', { titulo: 'Sin informe', mensaje: 'Esta orden aún no tiene informe técnico.' });
+  inf.pdf = await Informe.obtenerPdf(inf).catch(() => null); // del portal, o de OneDrive si el servicio ya terminó
+  if (!inf.pdf) return res.status(404).render('error', { titulo: 'Sin informe', mensaje: 'No se pudo abrir el informe técnico.' });
   const num = 'OS-' + String(inf.orden_id).padStart(4, '0');
   res.set('Content-Type', 'application/pdf');
   res.set('Cache-Control', 'no-store'); // siempre la versión más nueva

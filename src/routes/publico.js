@@ -12,9 +12,6 @@ router.get('/t/:token', async (req, res) => {
   if (!o) return res.status(404).render('error', { titulo: 'Orden no encontrada', mensaje: 'Revisa el enlace que te enviamos.', publico: true });
   o.notas = o.notas.filter((n) => n.visible_cliente);
   o.fotos = o.fotos.filter((f) => f.visible_cliente);
-  const inf = await db.one('SELECT id, publico, creado_en FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
-  o.informePublico = !!(inf && inf.publico);
-  o.informeId = inf ? new Date(inf.creado_en).getTime() : null; // cambia cada vez que se genera
   res.set('X-Robots-Tag', 'noindex');
   const base = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
   const garantia = await config.ajuste('texto_garantia', '');
@@ -35,19 +32,7 @@ router.post('/t/:token/aprobacion', express.urlencoded({ extended: false }), asy
   res.redirect(`/t/${token}#presupuesto`);
 });
 
-// Informe técnico (el último, si el taller lo dejó disponible)
-router.get('/t/:token/informe.pdf', async (req, res) => {
-  const token = String(req.params.token || '');
-  if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return res.status(404).end();
-  let inf = await db.one(`SELECT i.* FROM informes i JOIN ordenes o ON o.id = i.orden_id
-                            WHERE o.token = $1 ORDER BY i.id DESC LIMIT 1`, [token]);
-  if (inf && inf.publico && !inf.pdf && inf.archivado_en) inf.pdf = await require('../informe').pdfArchivado(inf).catch(() => null);
-  if (!inf || !inf.publico || !inf.pdf) return res.status(404).render('error', { titulo: 'Informe no disponible', mensaje: 'Este informe aún no está disponible.', publico: true });
-  res.set('Content-Type', 'application/pdf');
-  res.set('Cache-Control', 'no-store'); // siempre la versión más nueva
-  res.set('Content-Disposition', `inline; filename="Informe-tecnico-OS-${String(inf.orden_id).padStart(4, '0')}.pdf"`);
-  res.send(inf.pdf);
-});
+// El informe técnico en PDF es interno: el taller se lo envía al cliente por WhatsApp (no se descarga desde el enlace)
 
 // Fotos visibles para el cliente
 router.get('/t/:token/fotos/:fid', async (req, res) => {

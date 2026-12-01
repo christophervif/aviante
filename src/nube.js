@@ -76,6 +76,24 @@ async function subir(ruta, buffer, tipo) {
   return graph('PUT', `/me/drive/special/approot:/${p}:/content`, buffer, tipo);
 }
 
+// Descarga un archivo de la carpeta de la app (OneDrive entrega el contenido por una dirección temporal)
+async function descargar(ruta) {
+  const p = ruta.split('/').map(encodeURIComponent).join('/');
+  const r = await fetch(`${GRAPH}/me/drive/special/approot:/${p}:/content`, {
+    headers: { Authorization: `Bearer ${await token()}` },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!r.ok) throw new Error(`OneDrive respondió ${r.status} al descargar`);
+  return Buffer.from(await r.arrayBuffer());
+}
+
+// Ruta del PDF del informe de una orden en OneDrive
+async function rutaInforme(ordenId) {
+  const carpeta = await carpetaOrden(ordenId);
+  return carpeta ? `${carpeta}/Informe-tecnico-${h.numeroOrden(ordenId)}.pdf` : null;
+}
+
 // Borra en OneDrive la carpeta de una orden (al eliminar la orden). Si no existe, no pasa nada.
 async function borrarCarpetaOrden(ordenId) {
   if (!(await activa())) return;
@@ -189,7 +207,7 @@ async function armar(item) {
   }
   if (item.tipo === 'informe') {
     const i = await db.one('SELECT id, orden_id, pdf, archivado_en FROM informes WHERE id = $1', [item.ref_id]);
-    if (i && !i.pdf && i.archivado_en) return { omitir: true }; // ya está en OneDrive
+    if (i && !i.pdf) return { omitir: true }; // el PDF ya se sube directo a OneDrive al generarlo
     if (!i || !i.pdf) return null;
     return { ruta: `${await carpetaOrden(i.orden_id)}/Informe-tecnico-${h.numeroOrden(i.orden_id)}.pdf`, datos: i.pdf, tipo: 'application/pdf' };
   }
@@ -260,4 +278,4 @@ async function estado() {
 
 const nuevoState = () => crypto.randomBytes(16).toString('hex');
 
-module.exports = { borrarCarpetaOrden, configurado, urlConectar, urlRetorno, completarConexion, desconectar, encolar, encolarTodo, procesar, iniciar, estado, nuevoState, activa };
+module.exports = { subir, descargar, rutaInforme, borrarCarpetaOrden, configurado, urlConectar, urlRetorno, completarConexion, desconectar, encolar, encolarTodo, procesar, iniciar, estado, nuevoState, activa };
