@@ -106,6 +106,19 @@ router.post('/ordenes/:id/informe', async (req, res) => {
   const b = req.body || {};
   const original = await Informe.textosOriginales(o);
   const contenido = contenidoDe(b, original);
+
+  // Los textos mejorados también pasan a la orden: así el enlace del cliente muestra lo mismo que el informe
+  if (b.aplicar_orden === '1') {
+    for (const f of contenido.fotos) {
+      const actual = await db.one('SELECT anotaciones FROM orden_fotos WHERE id = $1 AND orden_id = $2', [f.id, o.id]);
+      if (!actual) continue;
+      const marcas = (actual.anotaciones || []).map((m, i) => ({ ...m, texto: f.marcas[i] ?? m.texto }));
+      await db.query('UPDATE orden_fotos SET descripcion = $2, anotaciones = $3 WHERE id = $1',
+        [f.id, f.descripcion || null, JSON.stringify(marcas)]);
+    }
+    if (contenido.diagnostico) await db.query('UPDATE ordenes SET diagnostico = $2 WHERE id = $1', [o.id, contenido.diagnostico]);
+  }
+
   const pdf = await Informe.generarPDF(o, contenido);
   // Cada orden tiene un solo informe: el nuevo reemplaza al anterior (también en OneDrive, mismo nombre)
   // Mientras el servicio está abierto, el PDF queda en el portal (y se copia a OneDrive).
