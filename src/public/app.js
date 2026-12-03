@@ -198,6 +198,44 @@
         if (ids.length) setTimeout(() => window.location.reload(), 1500);
       }
     });
+
+    // Notas de voz de WhatsApp: se suben tal cual (se mide la duración en el navegador)
+    const inputAudio = $('.input-audios', box);
+    const duracionDe = (file) => new Promise((ok) => {
+      const a = document.createElement('audio');
+      const url = URL.createObjectURL(file);
+      const listo = (v) => { URL.revokeObjectURL(url); ok(v); };
+      a.preload = 'metadata';
+      a.onloadedmetadata = () => listo(Number.isFinite(a.duration) ? Math.round(a.duration) : 0);
+      a.onerror = () => listo(0);
+      setTimeout(() => listo(0), 4000);
+      a.src = url;
+    });
+    if (inputAudio) inputAudio.addEventListener('change', async () => {
+      const files = Array.from(inputAudio.files || []);
+      if (!files.length) return;
+      inputAudio.disabled = true;
+      try {
+        for (let i = 0; i < files.length; i++) {
+          info.textContent = `Subiendo audio ${i + 1} de ${files.length}…`;
+          const f = files[i];
+          if (f.size > 16 * 1024 * 1024) throw new Error('El audio pesa más de 16 MB');
+          const r = await fetch(`/ordenes/${orden}/audios`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream', 'X-Nombre': encodeURIComponent(f.name), 'X-Duracion': String(await duracionDe(f)) },
+            body: f,
+          });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(data.error || 'Error ' + r.status);
+        }
+        window.location.hash = 'fotos';
+        window.location.reload();
+      } catch (e) {
+        info.textContent = e.message;
+        info.classList.add('txt-rojo');
+        inputAudio.disabled = false;
+      }
+    });
   });
 
   /* ---------- Confirmación en botones ---------- */

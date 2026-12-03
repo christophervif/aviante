@@ -241,9 +241,30 @@
           <label class="btn btn-accent btn-archivo">📷 Tomar o subir fotos
             <input type="file" accept="image/*" multiple class="input-fotos">
           </label>
+          <label class="btn btn-archivo" title="Notas de voz de WhatsApp (.opus, .ogg, .m4a, .mp3)">🎤 Audio de WhatsApp
+            <input type="file" accept="audio/*,.opus,.ogg,.m4a,.mp3,.aac" multiple class="input-audios">
+          </label>
         </div>
         <div class="estado-subida muted small"></div>
+        <p class="muted small ayuda-etapa">Para capturas de pantalla de WhatsApp elige <b>WhatsApp (capturas)</b>: salen en el informe junto con los audios.</p>
       </div>
+      <% if (o.audios.length) { %>
+        <div class="audios">
+          <% o.audios.forEach((a, i) => { %>
+            <div class="audio-item">
+              <div class="fila-entre">
+                <b>🎤 Nota de voz <%= i + 1 %><% if (a.duracion) { %> <span class="muted small">· <%= Math.floor(a.duracion / 60) %>:<%= String(a.duracion % 60).padStart(2, '0') %></span><% } %></b>
+                <form method="post" action="/ordenes/<%= o.id %>/audios/<%= a.id %>/eliminar" data-confirmar="¿Eliminar esta nota de voz?"><button class="btn-x" type="submit" aria-label="Eliminar audio">×</button></form>
+              </div>
+              <audio controls preload="none" src="/audios/<%= a.id %>"></audio>
+              <form method="post" action="/ordenes/<%= o.id %>/audios/<%= a.id %>" class="form">
+                <textarea name="descripcion" rows="2" class="auto-alto" placeholder="¿Qué dice el audio? (sale en el informe)"><%= a.descripcion || '' %></textarea>
+                <button class="btn btn-sm" type="submit">Guardar texto</button>
+              </form>
+            </div>
+          <% }) %>
+        </div>
+      <% } %>
       <% if (o.fotos.length) { %>
         <div class="galeria">
           <% o.fotos.forEach(f => { %>

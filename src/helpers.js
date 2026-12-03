@@ -97,6 +97,7 @@ function categoriaLabel(k) {
 }
 
 const ETAPAS_FOTO = [
+  { key: 'whatsapp', label: 'WhatsApp (capturas)' },
   { key: 'ingreso', label: 'Ingreso' },
   { key: 'diagnostico', label: 'Diagnóstico' },
   { key: 'proceso', label: 'Proceso' },

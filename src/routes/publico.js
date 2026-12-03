@@ -32,6 +32,14 @@ router.post('/t/:token/aprobacion', express.urlencoded({ extended: false }), asy
   res.redirect(`/t/${token}#presupuesto`);
 });
 
+// Nota de voz de WhatsApp (el enlace sale en el informe técnico)
+router.get('/t/:token/audios/:aid', async (req, res) => {
+  const a = await db.one(`SELECT a.datos, a.mime FROM orden_audios a JOIN ordenes o ON o.id = a.orden_id
+                          WHERE o.token = $1 AND a.id = $2`, [req.params.token, parseInt(req.params.aid, 10) || 0]);
+  if (!a) return res.status(404).end();
+  require('./audios').enviarAudio(req, res, a);
+});
+
 // El informe técnico en PDF es interno: el taller se lo envía al cliente por WhatsApp (no se descarga desde el enlace)
 
 // Fotos visibles para el cliente

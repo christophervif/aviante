@@ -68,7 +68,7 @@ async function cargarDetalle(o) {
              WHERE n.orden_id = $1 ORDER BY n.creado_en DESC, n.id DESC`, [o.id]),
     db.many(`SELECT id, ancho, alto, etapa, descripcion, anotaciones, visible_cliente, creado_en
              FROM orden_fotos WHERE orden_id = $1
-             ORDER BY array_position(ARRAY['ingreso','diagnostico','proceso','entrega'], etapa), id`, [o.id]),
+             ORDER BY array_position(ARRAY['whatsapp','ingreso','diagnostico','proceso','entrega'], etapa), id`, [o.id]),
     db.many(`SELECT p.*, u.nombre AS hecho_por_nombre FROM orden_pasos p LEFT JOIN usuarios u ON u.id = p.hecho_por
              WHERE p.orden_id = $1 ORDER BY p.orden_servicio_id, p.posicion, p.id`, [o.id]),
     o.motor_id ? db.one(`SELECT mt.id, mt.serial, mt.cliente_id, (mt.foto IS NOT NULL) AS tiene_foto, mt.foto_ancho, mt.foto_alto,
@@ -78,6 +78,8 @@ async function cargarDetalle(o) {
                          LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id WHERE mt.id = $1`, [o.motor_id]) : null,
   ]);
   o.fotos = fotos;
+  o.audios = await db.many(`SELECT id, mime, nombre, duracion, descripcion, creado_en, length(datos) AS bytes
+                            FROM orden_audios WHERE orden_id = $1 ORDER BY id`, [o.id]);
   o.motor = motor;
   for (const sv of servicios) sv.pasos = pasos.filter((p) => p.orden_servicio_id === sv.id);
   o.pasosTotal = pasos.length;

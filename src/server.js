@@ -77,6 +77,7 @@ app.use(require('./routes/clientes'));
 app.use(require('./routes/motores'));
 app.use(require('./routes/informe'));
 app.use(require('./routes/fotos'));
+app.use(require('./routes/audios'));
 app.use(require('./routes/catalogo'));
 app.use(require('./routes/admin'));
 

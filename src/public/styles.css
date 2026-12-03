@@ -663,3 +663,10 @@ label textarea, label input, label select { font-weight: 400; }
 .montos-pdf .montos-total { border-top: 1px solid var(--line); padding-top: .4rem; margin-top: .2rem; }
 .espacio-barras { display: grid; gap: .3rem; margin-bottom: .6rem; }
 .espacio-barras > div { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+
+/* Notas de voz de WhatsApp en la orden */
+.audios { display: grid; gap: .6rem; margin: .4rem 0 .9rem; }
+.audio-item { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .7rem; display: grid; gap: .45rem; background: #fbfcfd; }
+.audio-item audio { width: 100%; height: 38px; }
+.audio-item .form { gap: .4rem; }
+.ayuda-etapa { margin: .4rem 0 0; }

@@ -72,7 +72,7 @@ router.get('/ordenes/:id/fotos/:fid', async (req, res) => {
   }
   const hermanas = await db.many(
     `SELECT id FROM orden_fotos WHERE orden_id = $1
-     ORDER BY array_position(ARRAY['ingreso','diagnostico','proceso','entrega'], etapa), id`, [f.orden_id]);
+     ORDER BY array_position(ARRAY['whatsapp','ingreso','diagnostico','proceso','entrega'], etapa), id`, [f.orden_id]);
   const idx = hermanas.findIndex((x) => x.id === f.id);
   res.render('fotos/editar', {
     f, numero: h.numeroOrden(f.orden_id),
