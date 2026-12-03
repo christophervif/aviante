@@ -39,9 +39,10 @@ router.get('/ordenes/:id/informe', async (req, res) => {
       }),
     };
   }
-  const fotos = await db.many('SELECT id, ancho, alto, etapa, anotaciones FROM orden_fotos WHERE orden_id = $1 AND visible_cliente ORDER BY id', [o.id]);
+  const fotos = await db.many(`SELECT id, ancho, alto, etapa, anotaciones FROM orden_fotos WHERE orden_id = $1 AND visible_cliente
+    ORDER BY array_position(ARRAY['whatsapp','ingreso','diagnostico','proceso','entrega'], etapa), id`, [o.id]);
   res.render('ordenes/informe', {
-    o, contenido, original, prev, fotos, iaDisponible: IA.disponible(), hayBorrador: !!borrador,
+    o, contenido, original, prev, fotos, numeros: Informe.numerarFotos(fotos), iaDisponible: IA.disponible(), hayBorrador: !!borrador,
     pdfDesactualizado: !!(prev && prev.firma && prev.firma !== Informe.firma(o)),
     listo: !!req.query.listo,
   });
@@ -58,6 +59,7 @@ router.post('/ordenes/:id/informe/ia', async (req, res) => {
       diagnostico: b.diagnostico ?? o.diagnostico,
       observaciones: b.observaciones ?? '',
       fotos: Array.isArray(b.fotos) ? b.fotos : (await Informe.textosOriginales(o)).fotos,
+      reclamo: b.reclamo && typeof b.reclamo === 'object' ? b.reclamo : null,
     };
     const mejorado = await IA.mejorarTextos(base, Informe.contextoIA(o));
     res.json({ ok: true, contenido: mejorado });
@@ -71,7 +73,19 @@ router.post('/ordenes/:id/informe/ia', async (req, res) => {
 function contenidoDe(b, original) {
   const fotosIn = b.fotos && typeof b.fotos === 'object' ? b.fotos : {};
   const lista = (x) => (Array.isArray(x) ? x : x && typeof x === 'object' ? Object.keys(x).sort((a, c) => parseInt(a.replace(/\D/g, ''), 10) - parseInt(c.replace(/\D/g, ''), 10)).map((k) => x[k]) : []);
+  const txt = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
   return {
+    // Tipo de informe: "servicio" (normal) o "reclamo" (garantía / conflicto, con hallazgos, comparación y dictamen)
+    tipo: b.tipo === 'reclamo' ? 'reclamo' : 'servicio',
+    ocultar_cliente: b.ocultar_cliente === '1',
+    titulo_caso: txt(b.titulo_caso, 140),
+    hallazgo_principal: txt(b.hallazgo_principal),
+    hallazgos: lista(b.hallazgos).map((x) => ({ componente: txt((x || {}).componente, 140), estado: txt((x || {}).estado), fotos: txt((x || {}).fotos, 60) }))
+      .filter((x) => x.componente || x.estado),
+    comparacion: { cliente: txt(b.comparacion_cliente), taller: txt(b.comparacion_taller), conclusion: txt(b.comparacion_conclusion) },
+    citas: lista(b.citas).map((x) => ({ texto: txt((x || {}).texto), hora: txt((x || {}).hora, 40) })).filter((x) => x.texto),
+    dictamen: ['cubierto', 'no_cubierto', 'parcial'].includes(b.dictamen) ? b.dictamen : '',
+    dictamen_fundamento: txt(b.dictamen_fundamento),
     resumen: String(b.resumen || '').trim(),
     problema: String(b.problema || '').trim(),
     diagnostico: String(b.diagnostico || '').trim(),

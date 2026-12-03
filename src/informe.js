@@ -124,23 +124,26 @@ async function generarPDF(o, contenido) {
     doc.moveDown(0.6);
   };
   // Párrafo con *negritas* (como en WhatsApp) y saltos de línea
+  // Escribe un texto línea por línea (cada línea con sus partes en negrita/cursiva)
+  const lineasRicas = (t, x, w, { size = 10, color = C.tinta, bold = false, gap = 2 } = {}) => {
+    String(t).split(/\r?\n/).forEach((linea, n) => {
+      if (!linea.trim()) { doc.y += size * 0.6; return; }
+      const partes = partesRicas(linea);
+      doc.fillColor(color).fontSize(size);
+      partes.forEach((p, i) => {
+        doc.font(p.b || bold ? 'Helvetica-Bold' : p.i ? 'Helvetica-Oblique' : 'Helvetica');
+        const op = { width: w, lineGap: gap, continued: i < partes.length - 1 };
+        if (i === 0) doc.text(p.t, x, doc.y, op); else doc.text(p.t, op);
+      });
+    });
+  };
   const parrafo = (t, opts = {}) => {
     if (!t) return;
-    const partes = partesRicas(t);
-    doc.fillColor(opts.color || C.tinta).fontSize(opts.size || 10);
-    doc.text('', MARGEN, doc.y, { width: W, lineGap: 2, continued: partes.length > 0 });
-    partes.forEach((p, i) => {
-      doc.font(p.b || opts.bold ? 'Helvetica-Bold' : p.i ? 'Helvetica-Oblique' : 'Helvetica').text(p.t, { width: W, lineGap: 2, continued: i < partes.length - 1 });
-    });
+    lineasRicas(t, MARGEN, W, { size: opts.size || 10, color: opts.color || C.tinta, bold: !!opts.bold });
     doc.moveDown(0.3);
   };
 
-  const parrafoEn = (t, x, w) => {
-    const partes = partesRicas(t);
-    doc.fillColor(C.texto2).fontSize(8.8);
-    doc.text('', x, doc.y + 2, { width: w, lineGap: 1.5, continued: true });
-    partes.forEach((p, i) => doc.font(p.b ? 'Helvetica-Bold' : p.i ? 'Helvetica-Oblique' : 'Helvetica').text(p.t, { width: w, lineGap: 1.5, continued: i < partes.length - 1 }));
-  };
+  const parrafoEn = (t, x, w) => { doc.y += 2; lineasRicas(t, x, w, { size: 8.8, color: C.texto2, gap: 1.5 }); };
 
   /* ---------- Datos ---------- */
   const caja = (x, y, w, titulo2, lineas, reservado = 0) => {
@@ -155,10 +158,12 @@ async function generarPDF(o, contenido) {
   };
   const y0 = doc.y;
   const anchoCaja = (W - 16) / 3;
+  const oculto = !!contenido.ocultar_cliente;
+  const reclamo = contenido.tipo === 'reclamo';
   caja(MARGEN, y0, anchoCaja, 'Cliente', [
-    [o.cliente_nombre, true],
-    o.cliente_documento && [`Doc. ${o.cliente_documento}`],
-    o.cliente_telefono && [o.cliente_telefono],
+    [oculto ? '[Reservado]' : o.cliente_nombre, true],
+    !oculto && o.cliente_documento && [`${h.tipoDocumento(o.cliente_documento)} ${o.cliente_documento}`],
+    !oculto && o.cliente_telefono && [o.cliente_telefono],
     [`Ingreso: ${h.fecha(o.fecha_ingreso)}`],
     o.fecha_entrega && [`Entrega: ${h.fecha(o.fecha_entrega)}`],
   ]);
@@ -184,10 +189,19 @@ async function generarPDF(o, contenido) {
 
   /* ---------- Fotos: galería en columnas con el texto debajo ---------- */
   const fotosTxt = new Map((contenido.fotos || []).map((f) => [Number(f.id), f]));
-  const todas = await db.many(`SELECT id, datos, ancho, alto, etapa, descripcion, anotaciones FROM orden_fotos
+  const todas = await db.many(`SELECT id, datos, ancho, alto, etapa, descripcion, anotaciones, fecha_original, creado_en FROM orden_fotos
                                WHERE orden_id = $1 AND visible_cliente
                                ORDER BY array_position(ARRAY['whatsapp','ingreso','diagnostico','proceso','entrega'], etapa), id`, [o.id]);
   const fotosDe = (etapa) => todas.filter((f) => f.etapa === etapa);
+  const numeros = numerarFotos(todas);
+  // Línea de evidencia bajo cada foto: cuándo se tomó y, en el ingreso, si se agregó después de que el cliente confirmó
+  const datoFoto = (f) => {
+    const partes = [];
+    if (f.fecha_original) partes.push(`Tomada el ${h.fechaHora(f.fecha_original)}`);
+    const R = o.recepcion || {};
+    if (f.etapa === 'ingreso' && ['confirmada', 'tacita'].includes(R.tipo) && new Date(f.creado_en) > new Date(R.tipo === 'tacita' ? R.pedida : R.en)) partes.push('agregada después de la constancia de recepción');
+    return partes.join(' · ');
+  };
   const pesoFoto = PESO_PDF_FOTOS / Math.max(1, todas.length);
   let enlaceFotosPuesto = false;
   const enlaceFotos = () => {
@@ -201,9 +215,9 @@ async function generarPDF(o, contenido) {
   };
   const textoDe = (f) => fotosTxt.get(f.id) || { descripcion: f.descripcion, marcas: (f.anotaciones || []).map((m) => m.texto) };
   // Alto del texto que va debajo de una foto
-  const altoPie = (txt, w) => {
-    let alto = 0;
-    if (txt.descripcion) alto += doc.font('Helvetica-Bold').fontSize(8.8).heightOfString(txt.descripcion, { width: w }) + 3;
+  const altoPie = (txt, w, f) => {
+    let alto = doc.font('Helvetica-Bold').fontSize(8.8).heightOfString(`${numeros.get(f.id)} · ${txt.descripcion || ''}`, { width: w }) + 3;
+    if (datoFoto(f)) alto += doc.font('Helvetica').fontSize(7.2).heightOfString(datoFoto(f), { width: w }) + 2;
     (txt.marcas || []).forEach((t) => { if (t) alto += doc.font('Helvetica').fontSize(8.2).heightOfString(t, { width: w - 15 }) + 3; });
     return alto;
   };
@@ -218,8 +232,9 @@ async function generarPDF(o, contenido) {
       const escala = Math.min(cw / f.ancho, altoMax / f.alto);
       return { f, txt: textoDe(f), escala, iw: f.ancho * escala, ih: f.alto * escala };
     });
-    const altoImg = Math.max(...fila.map((c) => c.ih));
-    return { fila, altoImg, altoFila: altoImg + 6 + Math.max(...fila.map((c) => altoPie(c.txt, cw))) };
+    // Todas las fotos ocupan un marco del mismo tamaño: horizontales y verticales se ven completas y alineadas
+    const altoImg = altoMax;
+    return { fila, altoImg, altoFila: altoImg + 6 + Math.max(...fila.map((c) => altoPie(c.txt, cw, c.f))) };
   };
   // Alto de la primera fila de una galería (para no dejar un título solo al final de una hoja)
   const primeraFila = (lista, cols = 2) => (lista.length ? armarFila(lista.slice(0, cols), cols).altoFila + 30 : 0);
@@ -234,23 +249,28 @@ async function generarPDF(o, contenido) {
       for (let c = 0; c < fila.length; c++) {
         const { f, txt, escala, iw, ih } = fila[c];
         const x0 = MARGEN + c * (cw + gap);
-        const x = x0 + (cw - iw) / 2; // centrada en su columna
+        const x = x0 + (cw - iw) / 2; // centrada en su marco
+        const yImg = y + (altoImg - ih) / 2;
+        if (iw < cw - 1 || ih < altoImg - 1) doc.roundedRect(x0, y, cw, altoImg, 4).fill(C.niebla); // fondo del marco
         try {
-          doc.image(await fotoLiviana(f.datos, iw, ih, pesoFoto), x, y, { width: iw, height: ih });
+          doc.image(await fotoLiviana(f.datos, iw, ih, pesoFoto), x, yImg, { width: iw, height: ih });
         } catch (e) {
-          doc.rect(x, y, iw, ih).fill(C.niebla);
+          doc.rect(x, yImg, iw, ih).fill(C.niebla);
         }
         (f.anotaciones || []).forEach((m, i) => {
-          doc.save().lineWidth(1.8).strokeColor(C.rojo).rect(x + (m.cx - m.rx) * escala, y + (m.cy - m.ry) * escala, m.rx * 2 * escala, m.ry * 2 * escala).stroke().restore();
+          doc.save().lineWidth(1.8).strokeColor(C.rojo).rect(x + (m.cx - m.rx) * escala, yImg + (m.cy - m.ry) * escala, m.rx * 2 * escala, m.ry * 2 * escala).stroke().restore();
           const bx = Math.min(x + (m.cx + m.rx) * escala, x + iw - 6);
-          const by = Math.max(y + (m.cy - m.ry) * escala, y + 6);
+          const by = Math.max(yImg + (m.cy - m.ry) * escala, yImg + 6);
           doc.circle(bx, by, 6).fillAndStroke('#FFFFFF', C.rojo);
           doc.fillColor(C.rojo).font('Helvetica-Bold').fontSize(7).text(String(i + 1), bx - 6, by - 3.1, { width: 12, align: 'center' });
         });
         // Texto debajo de la foto
         let ty = y + altoImg + 6;
-        if (txt.descripcion) {
-          doc.fillColor(C.tinta).font('Helvetica-Bold').fontSize(8.8).text(txt.descripcion, x0, ty, { width: cw });
+        doc.fillColor(C.verdeOsc).font('Helvetica-Bold').fontSize(8.8).text(numeros.get(f.id) + (txt.descripcion ? ' · ' : ''), x0, ty, { width: cw, continued: !!txt.descripcion });
+        if (txt.descripcion) doc.fillColor(C.tinta).text(txt.descripcion, { width: cw });
+        ty = doc.y + 2;
+        if (datoFoto(f)) {
+          doc.fillColor(C.gris).font('Helvetica').fontSize(7.2).text(datoFoto(f), x0, ty, { width: cw });
           ty = doc.y + 3;
         }
         (txt.marcas || []).forEach((t, i) => {
@@ -265,15 +285,65 @@ async function generarPDF(o, contenido) {
     }
   };
 
+  /* ---------- Bloques del informe de reclamo ---------- */
+  // Recuadro de color con etiqueta (hallazgo principal, dictamen)
+  const recuadro = (etiqueta, texto, fondo, colorTexto = '#FFFFFF') => {
+    const padding = 12;
+    doc.font('Helvetica').fontSize(9.5);
+    const altoTxt = texto ? doc.heightOfString(texto, { width: W - padding * 2, lineGap: 1.5 }) : 0;
+    const alto = padding * 2 + 14 + altoTxt;
+    asegurar(alto + 10);
+    const y = doc.y + 4;
+    doc.roundedRect(MARGEN, y, W, alto, 6).fill(fondo);
+    doc.fillColor(colorTexto).font('Helvetica-Bold').fontSize(11).text(etiqueta, MARGEN + padding, y + padding, { width: W - padding * 2 });
+    if (texto) {
+      doc.y = y + padding + 18;
+      lineasRicas(texto, MARGEN + padding, W - padding * 2, { size: 9.5, color: colorTexto, gap: 1.5 });
+    }
+    doc.y = y + alto + 8;
+  };
+  // Tabla de dos o tres columnas con texto que puede ocupar varias líneas
+  const tabla = (encabezados, filas, anchos) => {
+    const xs = anchos.reduce((a, w, i) => { a.push(i ? a[i - 1] + anchos[i - 1] : MARGEN); return a; }, []);
+    const altoDe = (celdas) => Math.max(...celdas.map((t, i) => doc.font(i === 0 ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.8).heightOfString(t || '', { width: anchos[i] - 12 }))) + 10;
+    asegurar(40);
+    let y = doc.y;
+    doc.rect(MARGEN, y, W, 18).fill(C.navy);
+    encabezados.forEach((t, i) => doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8).text(t.toUpperCase(), xs[i] + 6, y + 5.5, { width: anchos[i] - 12, characterSpacing: 0.8 }));
+    y += 18;
+    filas.forEach((celdas, n) => {
+      const alto = altoDe(celdas);
+      if (y + alto > abajo()) { doc.addPage(); y = doc.y; }
+      if (n % 2) doc.rect(MARGEN, y, W, alto).fill(C.niebla);
+      celdas.forEach((t, i) => doc.fillColor(i === 0 ? C.tinta : C.texto2).font(i === 0 ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.8).text(t || '', xs[i] + 6, y + 5, { width: anchos[i] - 12 }));
+      doc.moveTo(MARGEN, y + alto).lineTo(MARGEN + W, y + alto).lineWidth(0.5).strokeColor(C.linea).stroke();
+      y += alto;
+    });
+    doc.y = y + 8;
+  };
+
   /* ---------- Textos y fotos, en el orden del proceso ---------- */
+  if (reclamo && contenido.titulo_caso) {
+    asegurar(40);
+    doc.moveDown(0.4);
+    doc.fillColor(C.tinta).font('Helvetica-Bold').fontSize(15).text(`Informe técnico: ${contenido.titulo_caso}`, MARGEN, doc.y, { width: W });
+    doc.moveDown(0.3);
+  }
+  if (reclamo && contenido.hallazgo_principal) recuadro('HALLAZGO PRINCIPAL', contenido.hallazgo_principal, C.navy);
   if (contenido.resumen) { titulo('Resumen'); parrafo(contenido.resumen, { size: 10.5 }); }
+  if (reclamo && (contenido.hallazgos || []).length) {
+    titulo('Hallazgos', 50);
+    tabla(['Componente', 'Estado encontrado', 'Fotos'], contenido.hallazgos.map((x) => [x.componente, x.estado, x.fotos ? `Foto ${String(x.fotos).replace(/^fotos?\s*/i, '')}` : '']), [W * 0.24, W * 0.6, W * 0.16]);
+  }
   titulo('Problema / servicio solicitado'); parrafo(contenido.problema || '—');
 
   // Mensajes del cliente: capturas y notas de voz de WhatsApp
-  const audios = await db.many('SELECT id, duracion, descripcion FROM orden_audios WHERE orden_id = $1 ORDER BY id', [o.id]);
+  const audios = await db.many('SELECT id, duracion, descripcion, enviado_en, literal FROM orden_audios WHERE orden_id = $1 ORDER BY id', [o.id]);
+  const capturasAlAnexo = reclamo && fotosDe('whatsapp').length > 0;
   if (fotosDe('whatsapp').length || audios.length) {
-    titulo('Mensajes del cliente (WhatsApp)', primeraFila(fotosDe('whatsapp'), 3));
-    await galeria(fotosDe('whatsapp'), 3);
+    titulo(reclamo ? 'Antecedentes: mensajes del cliente (WhatsApp)' : 'Mensajes del cliente (WhatsApp)', capturasAlAnexo ? 40 : primeraFila(fotosDe('whatsapp'), 3));
+    if (capturasAlAnexo) parrafo(`La conversación completa está en el anexo (${fotosDe('whatsapp').map((f) => numeros.get(f.id)).join(', ')}).`, { size: 8.5, color: C.texto2 });
+    else await galeria(fotosDe('whatsapp'), 3);
     const base = (process.env.APP_URL || 'https://portal.aviante.pe').replace(/\/$/, '');
     audios.forEach((a, i) => {
       asegurar(30);
@@ -282,11 +352,46 @@ async function generarPDF(o, contenido) {
       doc.save().fillColor('#FFFFFF').polygon([MARGEN + 5, y + 2.5], [MARGEN + 5, y + 9.5], [MARGEN + 10.5, y + 6]).fill().restore();
       const dur = a.duracion ? ` · ${Math.floor(a.duracion / 60)}:${String(a.duracion % 60).padStart(2, '0')}` : '';
       const url = `${base}/t/${o.token}/audios/${a.id}`;
-      doc.fillColor(C.tinta).font('Helvetica-Bold').fontSize(9.2).text(`Nota de voz ${i + 1}${dur}  `, MARGEN + 20, y, { continued: true })
+      const cuando = a.enviado_en ? ` · enviada el ${h.fechaHora(a.enviado_en)}` : '';
+      doc.fillColor(C.tinta).font('Helvetica-Bold').fontSize(9.2).text(`Nota de voz ${i + 1}${dur}${cuando}  `, MARGEN + 20, y, { continued: true })
         .fillColor(C.verdeOsc).font('Helvetica').fontSize(8.5).text('Escuchar', { link: url, underline: true });
-      if (a.descripcion) parrafoEn(a.descripcion, MARGEN + 20, W - 20);
+      if (a.descripcion && a.literal) {
+        // Transcripción literal: entre comillas, en cursiva
+        doc.y += 2;
+        doc.fillColor(C.texto2).font('Helvetica-Oblique').fontSize(8.8).text(`«${a.descripcion}»`, MARGEN + 20, doc.y, { width: W - 20, lineGap: 1.5 });
+        doc.fillColor(C.gris).font('Helvetica').fontSize(7.2).text('Transcripción literal del audio original. […] indica partes omitidas o poco claras.', MARGEN + 20, doc.y + 2, { width: W - 20 });
+      } else if (a.descripcion) parrafoEn(a.descripcion, MARGEN + 20, W - 20);
       doc.y = Math.max(doc.y, y + 16) + 4;
     });
+  }
+
+  if (reclamo) {
+    const comp = contenido.comparacion || {};
+    if (comp.cliente || comp.taller || comp.conclusion) {
+      titulo('Comparación', 60);
+      [['Según el cliente', comp.cliente], ['Al llegar al taller', comp.taller], ['Conclusión', comp.conclusion]].forEach(([et, t]) => {
+        if (!t) return;
+        asegurar(30);
+        doc.fillColor(et === 'Conclusión' ? C.tinta : C.verdeOsc).font('Helvetica-Bold').fontSize(9.2).text(et, MARGEN, doc.y, { width: W });
+        lineasRicas(t, MARGEN, W, { size: 9.5 });
+        doc.moveDown(0.4);
+      });
+    }
+    const citas = contenido.citas || [];
+    if (citas.length) {
+      titulo('Lo que dijo el cliente', 50);
+      citas.forEach((c) => {
+        doc.font('Helvetica-Oblique').fontSize(9.2);
+        const alto = doc.heightOfString(`«${c.texto}»`, { width: W - 28, lineGap: 1.5 }) + (c.hora ? 12 : 0) + 14;
+        asegurar(alto + 6);
+        const y = doc.y;
+        doc.rect(MARGEN, y, W, alto).fill('#EEF1F4');
+        doc.rect(MARGEN, y, 3, alto).fill(C.navy);
+        doc.fillColor(C.tinta).font('Helvetica-Oblique').fontSize(9.2).text(`«${c.texto}»`, MARGEN + 14, y + 7, { width: W - 28, lineGap: 1.5 });
+        if (c.hora) doc.fillColor(C.gris).font('Helvetica').fontSize(7.8).text(c.hora, MARGEN + 14, doc.y + 2, { width: W - 28 });
+        doc.y = y + alto + 6;
+      });
+    }
   }
 
   // Ingreso del equipo
@@ -294,8 +399,18 @@ async function generarPDF(o, contenido) {
   const obsIngreso = h.checklistDe(o.equipo_tipo).filter(([k]) => ['obs', 'mal'].includes(ent[k]));
   if (fotosDe('ingreso').length || obsIngreso.length || ent._obs) {
     titulo('Ingreso del equipo', primeraFila(fotosDe('ingreso')) + (obsIngreso.length + (ent._obs ? 1 : 0)) * 14);
+    parrafo(`Recibido el ${h.fecha(o.fecha_ingreso)}.`, { size: 8.8, color: C.texto2 });
     obsIngreso.forEach(([k, l]) => parrafo(`*${h.checkLabel(ent[k])}:* ${l}`, { size: 9 }));
     if (ent._obs) parrafo(ent._obs, { size: 9 });
+    const R = o.recepcion || {};
+    if (R.tipo === 'confirmada') {
+      parrafo(`*Constancia de recepción:* el cliente confirmó cómo entregó el equipo ${R.via === 'aprobacion' ? 'al aprobar el presupuesto' : 'desde su enlace'}, el ${h.fechaHora(R.en)}.`, { size: 8.8, color: C.verdeOsc });
+    } else if (R.tipo === 'tacita') {
+      parrafo(`*Constancia de recepción:* conforme por no haber observaciones del cliente dentro de las ${R.horas} horas siguientes al pedido de confirmación enviado por WhatsApp el ${h.fechaHora(R.pedida)}.`, { size: 8.8, color: C.verdeOsc });
+    } else if (R.tipo === 'esperando') {
+      parrafo(`Confirmación de recepción pedida al cliente el ${h.fechaHora(R.pedida)} (plazo hasta el ${h.fechaHora(R.vence)}).`, { size: 8.8, color: C.texto2 });
+    }
+    if (o.recepcion_observacion) parrafo(`*Observación del cliente sobre la recepción* (${h.fechaHora(o.recepcion_observacion_en)}): ${o.recepcion_observacion}`, { size: 8.8, color: C.texto2 });
     await galeria(fotosDe('ingreso'), 2);
   }
 
@@ -331,6 +446,13 @@ async function generarPDF(o, contenido) {
   if (contenido.observaciones) { titulo('Observaciones'); parrafo(contenido.observaciones); }
   if (fotosDe('entrega').length) { titulo('Entrega', primeraFila(fotosDe('entrega'))); await galeria(fotosDe('entrega'), 2); }
 
+  /* ---------- Dictamen de garantía ---------- */
+  if (reclamo && contenido.dictamen) {
+    const D = { cubierto: ['CUBIERTO POR LA GARANTÍA', C.verdeOsc], parcial: ['CUBIERTO PARCIALMENTE POR LA GARANTÍA', '#B26A00'], no_cubierto: ['NO ENTRA EN GARANTÍA', '#161B22'] }[contenido.dictamen];
+    doc.moveDown(0.4);
+    recuadro(D[0], contenido.dictamen_fundamento, D[1]);
+  }
+
   /* ---------- Servicios y repuestos (sin precios: es un informe técnico) ---------- */
   const servicios = o.servicios.filter((x) => !x.es_credito);
   if (servicios.length || o.repuestos.length) {
@@ -362,6 +484,51 @@ async function generarPDF(o, contenido) {
   }
   const garantia = await config.ajuste('texto_garantia', '');
   if (garantia) { titulo('Garantía'); parrafo(garantia, { size: 8.5, color: C.texto2 }); }
+
+  /* ---------- Anexo: conversación de WhatsApp a todo el ancho (informes de reclamo) ---------- */
+  if (capturasAlAnexo) {
+    // Las capturas verticales van de a dos por hoja; las horizontales, una por hoja
+    const caps = fotosDe('whatsapp');
+    const grupos = [];
+    for (let k = 0; k < caps.length; k++) {
+      const vertical = caps[k].alto > caps[k].ancho;
+      if (vertical && caps[k + 1] && caps[k + 1].alto > caps[k + 1].ancho) { grupos.push([caps[k], caps[k + 1]]); k++; } else grupos.push([caps[k]]);
+    }
+    for (const grupo of grupos) {
+      doc.addPage();
+      titulo(`Anexo: conversación por WhatsApp · ${grupo.map((f) => numeros.get(f.id)).join(' y ')}`);
+      const gap = 16;
+      const cw = (W - gap * (grupo.length - 1)) / grupo.length;
+      const maxH = abajo() - doc.y - 60;
+      const y = doc.y;
+      let yFin = y;
+      for (let c = 0; c < grupo.length; c++) {
+        const f = grupo[c];
+        const escala = Math.min(cw / f.ancho, maxH / f.alto);
+        const iw = f.ancho * escala;
+        const ih = f.alto * escala;
+        const x0 = MARGEN + c * (cw + gap);
+        const x = x0 + (cw - iw) / 2;
+        try { doc.image(await fotoLiviana(f.datos, iw, ih, pesoFoto * 2), x, y, { width: iw, height: ih }); } catch (e) { /* sin imagen */ }
+        doc.rect(x, y, iw, ih).lineWidth(0.5).strokeColor(C.linea).stroke();
+        (f.anotaciones || []).forEach((m, i) => {
+          doc.save().lineWidth(2).strokeColor(C.rojo).rect(x + (m.cx - m.rx) * escala, y + (m.cy - m.ry) * escala, m.rx * 2 * escala, m.ry * 2 * escala).stroke().restore();
+          const bx = Math.min(x + (m.cx + m.rx) * escala, x + iw - 7);
+          const by = Math.max(y + (m.cy - m.ry) * escala, y + 7);
+          doc.circle(bx, by, 7).fillAndStroke('#FFFFFF', C.rojo);
+          doc.fillColor(C.rojo).font('Helvetica-Bold').fontSize(8).text(String(i + 1), bx - 7, by - 3.6, { width: 14, align: 'center' });
+        });
+        // Pie: número, descripción, fecha y comentarios
+        const txt = textoDe(f);
+        doc.fillColor(C.verdeOsc).font('Helvetica-Bold').fontSize(8.8).text(numeros.get(f.id) + (txt.descripcion ? ' · ' : ''), x0, y + ih + 6, { width: cw, continued: !!txt.descripcion });
+        if (txt.descripcion) doc.fillColor(C.tinta).text(txt.descripcion, { width: cw });
+        if (datoFoto(f)) doc.fillColor(C.gris).font('Helvetica').fontSize(7.2).text(datoFoto(f), x0, doc.y + 2, { width: cw });
+        (txt.marcas || []).forEach((t, i) => { if (t) doc.fillColor(C.texto2).font('Helvetica').fontSize(8.2).text(`${i + 1}. ${t}`, x0, doc.y + 2, { width: cw }); });
+        yFin = Math.max(yFin, doc.y);
+      }
+      doc.y = yFin + 8;
+    }
+  }
 
   /* ---------- Pie en todas las páginas ---------- */
   const datos = process.env.TALLER_DATOS || '';
@@ -401,6 +568,17 @@ async function moverANube(inf) {
   return true;
 }
 
+// Número de cada foto en el informe (en el orden en que salen): "Foto 3", y "Captura 1" para las de WhatsApp
+const ORDEN_ETAPAS = ['whatsapp', 'ingreso', 'diagnostico', 'proceso', 'entrega'];
+function numerarFotos(fotos) {
+  const orden = [...fotos].sort((a, b) => ORDEN_ETAPAS.indexOf(a.etapa) - ORDEN_ETAPAS.indexOf(b.etapa) || a.id - b.id);
+  const mapa = new Map();
+  let nf = 0;
+  let nc = 0;
+  orden.forEach((f) => mapa.set(f.id, f.etapa === 'whatsapp' ? `Captura ${++nc}` : `Foto ${++nf}`));
+  return mapa;
+}
+
 // PDF de un informe archivado: se arma en el momento con los textos guardados (no se vuelve a guardar)
 async function pdfArchivado(inf) {
   const o = await require('./ordenes').obtener(inf.orden_id);
@@ -408,4 +586,4 @@ async function pdfArchivado(inf) {
 }
 
 module.exports = {
-  obtenerPdf, moverANube, pdfArchivado, firma, partesRicas, textosOriginales, contextoIA, generarPDF };
+  numerarFotos, obtenerPdf, moverANube, pdfArchivado, firma, partesRicas, textosOriginales, contextoIA, generarPDF };

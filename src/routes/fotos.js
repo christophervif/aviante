@@ -46,10 +46,13 @@ router.post('/ordenes/:id/fotos', express.raw({ type: 'image/*', limit: '12mb' }
   const alto = parseInt(req.query.alto, 10);
   if (!(ancho > 0 && ancho < 10000 && alto > 0 && alto < 10000)) return res.status(400).json({ error: 'Tamaño de imagen inválido' });
   const etapa = ETAPAS.includes(req.query.etapa) ? req.query.etapa : 'proceso';
+  // Fecha en que se tomó la foto o la captura (la del archivo); si no es razonable, se deja vacía
+  const tomada = Number(req.query.tomada) || 0;
+  const fechaOriginal = tomada > Date.UTC(2015, 0, 1) && tomada < Date.now() + 86400000 ? new Date(tomada) : null;
   const f = await db.one(
-    `INSERT INTO orden_fotos (orden_id, datos, mime, ancho, alto, etapa, creado_por)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [ordenId, req.body, mime, ancho, alto, etapa, req.session.user.id]);
+    `INSERT INTO orden_fotos (orden_id, datos, mime, ancho, alto, etapa, creado_por, fecha_original)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [ordenId, req.body, mime, ancho, alto, etapa, req.session.user.id, fechaOriginal]);
   await Ordenes.tocar(ordenId);
   await nube.encolar('foto', f.id);
   res.json({ id: f.id });

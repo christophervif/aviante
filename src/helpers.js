@@ -160,6 +160,20 @@ function waLink(tel, texto) {
   return n ? `https://wa.me/${n}?text=${t}` : `https://wa.me/?text=${t}`;
 }
 
+// Fecha y hora de Lima para un <input type="datetime-local"> (AAAA-MM-DDTHH:MM)
+function fechaHoraInput(d) {
+  const t = new Date(new Date(d).getTime() - 5 * 3600000); // Perú: UTC-5 todo el año
+  return t.toISOString().slice(0, 16);
+}
+
+// Fecha y hora de Lima en texto: 03-11-2026 10:38
+function fechaHora(d) {
+  if (!d) return '';
+  const [f, hm] = fechaHoraInput(d).split('T');
+  const [a, m, dd] = f.split('-');
+  return `${dd}-${m}-${a} ${hm}`;
+}
+
 // Texto escrito por el taller, como en WhatsApp: *negrita* y _cursiva_. Los saltos de línea se respetan con CSS.
 function textoRico(t) {
   const esc = String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -179,7 +193,7 @@ function nombreTaller() {
 }
 
 module.exports = {
-  textoRico,
+  fechaHoraInput, fechaHora, textoRico,
   tipoDocumento,
   dinero, cantidad, miles, fecha, dia, isoDia, numeroOrden,
   ESTADOS, ESTADO, ESTADOS_ACTIVOS, estadoLabel,

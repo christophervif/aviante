@@ -45,6 +45,12 @@ router.post('/ordenes/:id/audios', express.raw({ type: () => true, limit: LIMITE
   const a = await db.one(
     `INSERT INTO orden_audios (orden_id, datos, mime, nombre, duracion, creado_por) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
     [o.id, req.body, mime, nombre, duracion, req.session.user.id]);
+  // WhatsApp pone la fecha y hora en el nombre del archivo (p. ej. "PTT-20261103-WA0012" o "WhatsApp Audio 2026-11-03 at 10.38.12")
+  const m = /(20\d{2})-?(\d{2})-?(\d{2})(?:\D+(\d{1,2})[.:](\d{2}))?/.exec(nombre || '');
+  if (m && m[4]) { // solo si trae también la hora (no se inventa)
+    const fecha = `${m[1]}-${m[2]}-${m[3]}T${m[4].padStart(2, '0')}:${m[5]}:00-05:00`;
+    await db.query('UPDATE orden_audios SET enviado_en = $2 WHERE id = $1', [a.id, fecha]).catch(() => {});
+  }
   await db.query('UPDATE ordenes SET actualizado_en = now() WHERE id = $1', [o.id]);
   res.json({ ok: true, id: a.id });
 });
@@ -57,8 +63,11 @@ router.get('/audios/:id', async (req, res) => {
 
 router.post('/ordenes/:id/audios/:aid', async (req, res) => {
   const id = parseInt(req.params.id, 10) || 0;
-  await db.query('UPDATE orden_audios SET descripcion = $3 WHERE id = $1 AND orden_id = $2',
-    [parseInt(req.params.aid, 10) || 0, id, String((req.body || {}).descripcion || '').trim().slice(0, 2000) || null]);
+  const b = req.body || {};
+  // "Enviado el" llega como fecha/hora local de Lima (sin zona): se guarda como hora de Perú
+  const enviado = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(b.enviado_en || '') ? `${b.enviado_en.slice(0, 16)}:00-05:00` : null;
+  await db.query('UPDATE orden_audios SET descripcion = $3, enviado_en = $4, literal = $5 WHERE id = $1 AND orden_id = $2',
+    [parseInt(req.params.aid, 10) || 0, id, String(b.descripcion || '').trim().slice(0, 4000) || null, enviado, b.literal === '1']);
   req.flash('ok', 'Texto del audio guardado.');
   res.redirect(`/ordenes/${id}#fotos`);
 });

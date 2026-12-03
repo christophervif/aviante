@@ -258,8 +258,14 @@
               </div>
               <audio controls preload="none" src="/audios/<%= a.id %>"></audio>
               <form method="post" action="/ordenes/<%= o.id %>/audios/<%= a.id %>" class="form">
+                <label class="small">Enviado por el cliente el
+                  <input type="datetime-local" name="enviado_en" value="<%= a.enviado_en ? h.fechaHoraInput(a.enviado_en) : '' %>">
+                </label>
                 <textarea name="descripcion" rows="2" class="auto-alto" placeholder="¿Qué dice el audio? (sale en el informe)"><%= a.descripcion || '' %></textarea>
-                <button class="btn btn-sm" type="submit">Guardar texto</button>
+                <div class="fila-entre">
+                  <label class="check small"><input type="checkbox" name="literal" value="1" <%= a.literal ? 'checked' : '' %>> Es la transcripción literal (palabra por palabra; usa […] para lo que no se entiende)</label>
+                  <button class="btn btn-sm" type="submit">Guardar</button>
+                </div>
               </form>
             </div>
           <% }) %>
@@ -407,6 +413,29 @@
     </section>
 
     <!-- Checklists -->
+    <section class="card" id="recepcion">
+      <h2>Constancia de recepción</h2>
+      <% const R = o.recepcion; %>
+      <% if (R.tipo === 'confirmada') { %>
+        <p class="txt-verde"><b>✓ El cliente confirmó cómo entregó su equipo</b><br><span class="small"><%= h.fechaHora(R.en) %> · <%= R.via === 'aprobacion' ? 'al aprobar el presupuesto' : 'desde su enlace' %></span></p>
+      <% } else if (R.tipo === 'tacita') { %>
+        <p class="txt-verde"><b>✓ Conforme por no haber observaciones</b><br><span class="small">Pedida por WhatsApp el <%= h.fechaHora(R.pedida) %> · sin respuesta en <%= R.horas %> h</span></p>
+      <% } else if (R.tipo === 'esperando') { %>
+        <p><b>Esperando al cliente</b><br><span class="small muted">Pedida el <%= h.fechaHora(R.pedida) %>. Si no responde, queda conforme el <b><%= h.fechaHora(R.vence) %></b>.</span></p>
+      <% } else if (R.tipo === 'observada') { %>
+        <p class="txt-rojo"><b>El cliente dejó una observación</b></p>
+      <% } else { %>
+        <p class="small muted">Sube las fotos de ingreso (y el checklist) y pídele al cliente que confirme. Si no responde en <%= R.horas %> horas, queda conforme. También se confirma solo cuando aprueba el presupuesto.</p>
+      <% } %>
+      <% if (o.recepcion_observacion) { %>
+        <div class="aviso-catalogo mt"><span><b>Observación del cliente</b> (<%= h.fechaHora(o.recepcion_observacion_en) %>): <%= o.recepcion_observacion %></span></div>
+      <% } %>
+      <% if (!['confirmada', 'tacita'].includes(R.tipo)) { %>
+        <a class="btn btn-sm btn-wa mt" target="_blank" rel="noopener" href="/ordenes/<%= o.id %>/recepcion/pedir"><%= R.pedida ? 'Volver a pedir por WhatsApp' : 'Pedir confirmación por WhatsApp' %></a>
+        <% if (R.pedida) { %><p class="small muted">Volver a pedirla reinicia el plazo de <%= R.horas %> h.</p><% } %>
+      <% } %>
+    </section>
+
     <section class="card" id="checklist">
       <h2>Checklist</h2>
       <% [['entrada', 'Entrada (cómo llegó)', o.checklist_entrada], ['salida', 'Salida (cómo se entrega)', o.checklist_salida]].forEach(([cual, titulo, valores]) => { const n = Object.keys(valores || {}).filter(k => k !== '_obs').length; %>

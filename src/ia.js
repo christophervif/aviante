@@ -18,6 +18,7 @@ Reglas:
 - Si un texto original está vacío, devuélvelo vacío ("").
 - "resumen": 2 a 4 frases que expliquen al cliente qué se encontró y qué se hizo, solo con la información dada.
 - "recomendaciones": 1 a 4 recomendaciones prácticas que se desprendan directamente de la información (cuidado, uso, siguiente servicio). Si no hay base suficiente, devuelve "".
+- Si recibes "reclamo" (informe de reclamo o garantía): mejora la redacción de "titulo_caso" (corto, sin la palabra "informe"), "hallazgo_principal" (1 a 3 frases), cada "estado" de "hallazgos" (conserva "componente" y las referencias a fotos como "fotos 1 y 2"), "comparacion" (cliente, taller, conclusion) y "dictamen_fundamento". Tono objetivo y respetuoso, basado en hechos; no acuses ni califiques al cliente más allá de lo que dice el texto. No cambies el sentido ni la conclusión.
 - Devuelve SOLO un objeto JSON válido, con exactamente las mismas claves que recibes más "resumen" y "recomendaciones", sin texto adicional ni bloques de código.`;
 
 function extraerJSON(texto) {
@@ -38,6 +39,7 @@ async function mejorarTextos(original, contexto) {
       diagnostico: original.diagnostico || '',
       observaciones: original.observaciones || '',
       fotos: (original.fotos || []).map((f) => ({ id: f.id, descripcion: f.descripcion || '', marcas: f.marcas || [] })),
+      ...(original.reclamo ? { reclamo: original.reclamo } : {}),
     },
   };
   const r = await fetch(API_URL, {
@@ -53,7 +55,7 @@ async function mejorarTextos(original, contexto) {
       system: INSTRUCCIONES,
       messages: [{
         role: 'user',
-        content: `Mejora estos textos. El "contexto" es solo referencia, no lo devuelvas.\n\n${JSON.stringify(entrada, null, 2)}\n\nDevuelve el JSON con las claves: problema, diagnostico, observaciones, fotos (mismos id y misma cantidad de marcas), resumen, recomendaciones.`,
+        content: `Mejora estos textos. El "contexto" es solo referencia, no lo devuelvas.\n\n${JSON.stringify(entrada, null, 2)}\n\nDevuelve el JSON con las claves: problema, diagnostico, observaciones, fotos (mismos id y misma cantidad de marcas), resumen, recomendaciones${original.reclamo ? ', reclamo (mismas claves y la misma cantidad de hallazgos)' : ''}.`,
       }],
     }),
     signal: AbortSignal.timeout(90000),
@@ -75,6 +77,7 @@ async function mejorarTextos(original, contexto) {
     problema: s(out.problema, original.problema || ''),
     diagnostico: s(out.diagnostico, original.diagnostico || ''),
     observaciones: s(out.observaciones, original.observaciones || ''),
+    reclamo: original.reclamo ? reclamoDe(out.reclamo, original.reclamo, s) : null,
     fotos: (original.fotos || []).map((f) => {
       const m = fotosIA.find((x) => Number(x.id) === Number(f.id)) || {};
       const marcas = Array.isArray(m.marcas) ? m.marcas : [];
@@ -84,6 +87,21 @@ async function mejorarTextos(original, contexto) {
         marcas: (f.marcas || []).map((orig, i) => s(marcas[i], orig)),
       };
     }),
+  };
+}
+
+// Textos del reclamo devueltos por la IA (lo que falte o venga mal queda como el original)
+function reclamoDe(r, orig, s) {
+  const x = r && typeof r === 'object' ? r : {};
+  const comp = x.comparacion && typeof x.comparacion === 'object' ? x.comparacion : {};
+  const oc = orig.comparacion || {};
+  const hs = Array.isArray(x.hallazgos) ? x.hallazgos : [];
+  return {
+    titulo_caso: s(x.titulo_caso, orig.titulo_caso || ''),
+    hallazgo_principal: s(x.hallazgo_principal, orig.hallazgo_principal || ''),
+    hallazgos: (orig.hallazgos || []).map((h, i) => ({ ...h, estado: s((hs[i] || {}).estado, h.estado || '') })),
+    comparacion: { cliente: s(comp.cliente, oc.cliente || ''), taller: s(comp.taller, oc.taller || ''), conclusion: s(comp.conclusion, oc.conclusion || '') },
+    dictamen_fundamento: s(x.dictamen_fundamento, orig.dictamen_fundamento || ''),
   };
 }
 

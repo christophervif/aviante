@@ -382,6 +382,20 @@ router.post('/ordenes/:id/servicios/:sid/precio-catalogo', async (req, res) => {
   res.redirect(`/ordenes/${o.id}#servicios`);
 });
 
+// Pedir al cliente que confirme cómo entregó su equipo: se registra cuándo se pidió (corre el plazo) y se abre WhatsApp
+router.get('/ordenes/:id/recepcion/pedir', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const horas = o.recepcion.horas;
+  await db.query('UPDATE ordenes SET recepcion_pedida_en = now() WHERE id = $1', [o.id]);
+  await Ordenes.nota(o.id, req.session.user.id, `Se pidió al cliente por WhatsApp confirmar cómo entregó su equipo (si no hay observaciones en ${horas} h, queda conforme).`, { tipo: 'sistema', visible: false });
+  const enlace = `${process.env.APP_URL || `${req.protocol}://${req.get('host')}`}/t/${o.token}`;
+  const msg = `Hola ${o.cliente_nombre.split(' ')[0]}, te escribimos de ${h.nombreTaller()}. Aquí están las fotos de cómo recibimos tu ${o.equipo_id ? 'equipo' : 'motor'} (orden ${o.numero}). `
+    + `Por favor revísalas y confírmalo con el botón: ${enlace}#tab-ingreso\n\n`
+    + `Si no recibimos observaciones en las próximas ${horas} horas, consideraremos conforme el estado en que recibimos el equipo.`;
+  res.redirect(h.waLink(o.cliente_telefono, msg));
+});
+
 // Eliminar una orden completa (solo administrador). Pide escribir el número para evitar errores.
 router.post('/ordenes/:id/eliminar', requireAdmin, async (req, res) => {
   const o = await cargar(req, res);

@@ -22,6 +22,29 @@ const SELECT_ORDEN = `
 // Montos del presupuesto según lo que decida el cliente:
 // - siAprueba: todo, descontando el diagnóstico (si está activado y hay trabajo además del diagnóstico)
 // - siRechaza: el diagnóstico + los trabajos que ya se hicieron (todos sus pasos marcados) y sus repuestos
+// Constancia de recepción (cómo entregó el cliente su equipo):
+//  confirmada  → el cliente la confirmó (desde su enlace o al aprobar el presupuesto)
+//  tacita      → se le pidió por WhatsApp y pasaron las horas del plazo sin observaciones
+//  observada   → el cliente dejó una observación (después del último pedido)
+//  esperando   → se le pidió y aún corre el plazo
+//  sin_pedir   → todavía no se le pidió
+function estadoRecepcion(o, horas = 24) {
+  const ent = o.checklist_entrada || {};
+  const hayIngreso = (o.fotos || []).some((f) => f.etapa === 'ingreso' && f.visible_cliente !== false)
+    || !!ent._obs || h.checklistDe(o.equipo_tipo).some(([k]) => ['obs', 'mal'].includes(ent[k]));
+  const base = { hayIngreso, horas, pedida: o.recepcion_pedida_en || null };
+  if (o.recepcion_confirmada_en) return { ...base, tipo: 'confirmada', en: o.recepcion_confirmada_en, via: o.recepcion_via || 'enlace' };
+  const pedida = o.recepcion_pedida_en ? new Date(o.recepcion_pedida_en) : null;
+  const obs = o.recepcion_observacion_en ? new Date(o.recepcion_observacion_en) : null;
+  if (obs && (!pedida || obs >= pedida)) return { ...base, tipo: 'observada', en: obs };
+  if (pedida) {
+    const vence = new Date(pedida.getTime() + horas * 3600000);
+    if (Date.now() >= vence.getTime()) return { ...base, tipo: 'tacita', en: vence };
+    return { ...base, tipo: 'esperando', vence };
+  }
+  return { ...base, tipo: 'sin_pedir' };
+}
+
 function escenarios(o) {
   const val = (x) => x.cantidad * x.precio_unit;
   const lineas = o.servicios.filter((x) => !x.es_credito);
@@ -78,7 +101,7 @@ async function cargarDetalle(o) {
                          LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id WHERE mt.id = $1`, [o.motor_id]) : null,
   ]);
   o.fotos = fotos;
-  o.audios = await db.many(`SELECT id, mime, nombre, duracion, descripcion, creado_en, length(datos) AS bytes
+  o.audios = await db.many(`SELECT id, mime, nombre, duracion, descripcion, enviado_en, literal, creado_en, length(datos) AS bytes
                             FROM orden_audios WHERE orden_id = $1 ORDER BY id`, [o.id]);
   o.motor = motor;
   for (const sv of servicios) sv.pasos = pasos.filter((p) => p.orden_servicio_id === sv.id);
@@ -104,6 +127,7 @@ async function cargarDetalle(o) {
   }
   o.diagAcreditable = (await config.ajuste('diagnostico_acreditable', 'true')) === 'true';
   o.escenarios = escenarios(o);
+  o.recepcion = estadoRecepcion(o, parseInt(await config.ajuste('recepcion_horas', '24'), 10) || 24);
   return o;
 }
 
@@ -278,6 +302,7 @@ async function quitarAprobacion(ordenId, usuarioId) {
 }
 
 module.exports = {
+  estadoRecepcion,
   valorCatalogo, trabajosDe,
   agregarServicioCatalogo, actualizarCreditoDiagnostico, aprobar, rechazar, quitarAprobacion,
   trabajosDe, repuestosDe, valorCatalogo, escenarios, obtener, obtenerPorToken, nota, tocar, invalidarRegistroVentas, calcularTotales, SELECT_ORDEN };

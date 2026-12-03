@@ -181,7 +181,7 @@
         for (let i = 0; i < files.length; i++) {
           info.textContent = `Subiendo foto ${i + 1} de ${files.length}…`;
           const { blob, w, h } = await comprimir(files[i]);
-          const r = await fetch(`/ordenes/${orden}/fotos?ancho=${w}&alto=${h}&etapa=${encodeURIComponent(etapa.value)}`, {
+          const r = await fetch(`/ordenes/${orden}/fotos?ancho=${w}&alto=${h}&etapa=${encodeURIComponent(etapa.value)}&tomada=${files[i].lastModified || ''}`, {
             method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob,
           });
           const data = await r.json().catch(() => ({}));

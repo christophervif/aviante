@@ -20,20 +20,11 @@
   let enviando = false;
   async function guardarBorrador() {
     clearTimeout(tBorrador);
-    const v = (sel) => (form.querySelector(sel) || {}).value || '';
-    const fotos = {};
-    form.querySelectorAll('[data-foto]').forEach((el) => {
-      const id = el.dataset.foto;
-      fotos['f' + id] = {
-        descripcion: v(`[data-foto-desc="${id}"]`),
-        marcas: Array.from(el.querySelectorAll('[data-foto-marca]')).map((t) => t.value),
-      };
-    });
-    const datos = { con_ia: (document.getElementById('con_ia') || {}).value || '0', fotos };
-    ['resumen', 'problema', 'diagnostico', 'observaciones', 'recomendaciones'].forEach((k) => { datos[k] = v(`[data-campo="${k}"]`); });
     try {
+      // Se envía el formulario completo (mismo formato que al generar el PDF)
       const r = await fetch(`/ordenes/${form.dataset.orden}/informe/borrador`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(datos),
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams(new FormData(form)).toString(),
       });
       if (!r.ok) throw new Error();
       const hora = new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
@@ -42,12 +33,43 @@
       avisoGuardado.textContent = 'No se pudo guardar el borrador (revisa tu conexión).';
     }
   }
-  form.addEventListener('input', () => {
+  const programarBorrador = () => {
     if (enviando) return;
     clearTimeout(tBorrador);
     avisoGuardado.textContent = 'Guardando…';
     tBorrador = setTimeout(guardarBorrador, 1500);
+  };
+  form.addEventListener('change', programarBorrador);
+
+  /* ---------- Informe de reclamo: mostrar sus campos y agregar/quitar filas ---------- */
+  const tipo = document.getElementById('tipo-informe');
+  const verTipo = () => form.querySelectorAll('.solo-reclamo').forEach((el) => { el.hidden = !tipo || tipo.value !== 'reclamo'; });
+  if (tipo) tipo.addEventListener('change', verTipo);
+  form.addEventListener('click', (ev) => {
+    const agregar = ev.target.closest('[data-agregar-fila]');
+    if (agregar) {
+      const cual = agregar.dataset.agregarFila;
+      const tpl = document.getElementById('tpl-' + cual);
+      const lista = form.querySelector(`[data-lista="${cual}"]`);
+      if (tpl && lista) {
+        const n = Date.now().toString(36);
+        lista.insertAdjacentHTML('beforeend', tpl.innerHTML.replace(/\[(h|c)N\]/g, `[$1${n}]`));
+        const nuevo = lista.lastElementChild.querySelector('input, textarea');
+        if (nuevo) nuevo.focus();
+      }
+      return;
+    }
+    const quitar = ev.target.closest('[data-quitar-fila]');
+    if (quitar) {
+      const fila = quitar.closest('[data-fila]');
+      const lista = fila && fila.parentElement;
+      if (fila && lista && lista.children.length > 1) fila.remove();
+      else if (fila) fila.querySelectorAll('input, textarea').forEach((x) => { x.value = ''; });
+      programarBorrador();
+    }
   });
+
+  form.addEventListener('input', programarBorrador);
   form.addEventListener('submit', () => { enviando = true; clearTimeout(tBorrador); });
   if (!btn) return;
   const leer = () => {
@@ -60,11 +82,24 @@
         marcas: Array.from(el.querySelectorAll('[data-foto-marca]')).map((t) => t.value),
       };
     });
+    const esReclamo = tipo && tipo.value === 'reclamo';
+    const reclamo = !esReclamo ? null : {
+      titulo_caso: v('[data-campo="titulo_caso"]'),
+      hallazgo_principal: v('[data-campo="hallazgo_principal"]'),
+      hallazgos: Array.from(form.querySelectorAll('[data-lista="hallazgos"] [data-fila]')).map((f) => ({
+        componente: (f.querySelector('input') || {}).value || '',
+        estado: (f.querySelector('[data-hallazgo-estado]') || {}).value || '',
+        fotos: (f.querySelector('.h-fotos') || {}).value || '',
+      })),
+      comparacion: { cliente: v('[data-campo="comparacion_cliente"]'), taller: v('[data-campo="comparacion_taller"]'), conclusion: v('[data-campo="comparacion_conclusion"]') },
+      dictamen_fundamento: v('[data-campo="dictamen_fundamento"]'),
+    };
     return {
       problema: v('[data-campo="problema"]'),
       diagnostico: v('[data-campo="diagnostico"]'),
       observaciones: v('[data-campo="observaciones"]'),
       fotos,
+      reclamo,
     };
   };
   const poner = (sel, valor) => {
@@ -90,6 +125,16 @@
       if (!r.ok || !d.ok) throw new Error(d.error || 'No se pudo mejorar el texto');
       const c = d.contenido;
       ['resumen', 'problema', 'diagnostico', 'observaciones', 'recomendaciones'].forEach((k) => poner(`[data-campo="${k}"]`, c[k]));
+      if (c.reclamo) {
+        const r = c.reclamo;
+        ['titulo_caso', 'hallazgo_principal', 'dictamen_fundamento'].forEach((k) => poner(`[data-campo="${k}"]`, r[k]));
+        const comp = r.comparacion || {};
+        poner('[data-campo="comparacion_cliente"]', comp.cliente);
+        poner('[data-campo="comparacion_taller"]', comp.taller);
+        poner('[data-campo="comparacion_conclusion"]', comp.conclusion);
+        const filas = form.querySelectorAll('[data-lista="hallazgos"] [data-fila] [data-hallazgo-estado]');
+        (r.hallazgos || []).forEach((hz, i) => { if (filas[i] && typeof hz.estado === 'string') { filas[i].value = hz.estado; filas[i].classList.add('mejorado'); } });
+      }
       (c.fotos || []).forEach((f) => {
         poner(`[data-foto-desc="${f.id}"]`, f.descripcion);
         (f.marcas || []).forEach((m, i) => poner(`[data-foto-marca="${f.id}-${i}"]`, m));

@@ -58,6 +58,9 @@
         <% }) %>
       </ol>
     <% } %>
+    <% if (o.recepcion.hayIngreso && ['sin_pedir', 'esperando', 'observada'].includes(o.recepcion.tipo) && !['entregado', 'cancelado'].includes(o.estado)) { %>
+      <a class="aviso-recepcion" href="#tab-ingreso" data-ir-seccion>📋 Revisa cómo recibimos tu equipo y confírmalo ›</a>
+    <% } %>
     <% // Último mensaje escrito por el taller (comentario al cambiar estado o comentario suelto)
        const msj = o.notas.map(n => ({ n, t: n.tipo === 'nota' ? n.texto : (n.tipo === 'estado' && n.texto.includes(' · ') ? n.texto.split(' · ').slice(1).join(' · ') : '') }))
          .filter(x => x.t).sort((a, b) => new Date(b.n.creado_en) - new Date(a.n.creado_en))[0]; %>
@@ -134,6 +137,33 @@
             <% } %>
           <% } %>
           <%- include('partials/fotos-etapa', { fotos: t.fotos, token: o.token, grupo: t.key }) %>
+          <% if (t.key === 'ingreso') { %>
+            <% const R = o.recepcion; %>
+            <div class="recepcion" id="recepcion">
+              <% if (R.tipo === 'confirmada') { %>
+                <p class="recepcion-ok">✓ Confirmaste cómo entregaste tu equipo el <%= h.fechaHora(R.en) %>.</p>
+              <% } else if (R.tipo === 'tacita') { %>
+                <p class="recepcion-ok">✓ Estado de recepción conforme (no recibimos observaciones dentro de las <%= R.horas %> horas).</p>
+              <% } else if (['entregado', 'cancelado'].includes(o.estado)) { %>
+              <% } else { %>
+                <p><b>¿Así entregaste tu equipo?</b> Revisa las fotos y observaciones de arriba y confírmalo. Esto nos ayuda a ambos a tener claro el estado en que llegó.</p>
+                <% if (R.tipo === 'esperando') { %><p class="small muted">Si no recibimos observaciones antes del <b><%= h.fechaHora(R.vence) %></b>, consideraremos conforme el estado de recepción.</p><% } %>
+                <% if (o.recepcion_observacion) { %><p class="small muted">Tu observación (<%= h.fechaHora(o.recepcion_observacion_en) %>): <%= o.recepcion_observacion %></p><% } %>
+                <form method="post" action="/t/<%= o.token %>/recepcion" class="fila">
+                  <input type="hidden" name="accion" value="confirmar">
+                  <button class="btn btn-accent" type="submit" data-confirmar-click="¿Confirmas que así entregaste tu equipo?">Sí, así entregué mi equipo</button>
+                </form>
+                <details class="mt">
+                  <summary class="small">Tengo una observación</summary>
+                  <form method="post" action="/t/<%= o.token %>/recepcion" class="form mt">
+                    <input type="hidden" name="accion" value="observar">
+                    <textarea name="observacion" rows="3" placeholder="Cuéntanos qué no coincide (por ejemplo: ese rayón ya lo tenía / eso no estaba así)" required></textarea>
+                    <button class="btn" type="submit">Enviar observación</button>
+                  </form>
+                </details>
+              <% } %>
+            </div>
+          <% } %>
           <% if (t.fotos.length) { %><p class="muted small tab-ayuda">Toca una foto para verla en grande.</p><% } %>
         </div>
       <% }) %>
@@ -206,9 +236,18 @@
       <% } %>
 
       <% if (esperando) { %>
-        <form method="post" action="/t/<%= o.token %>/aprobacion" class="fila mt acciones-aprobar">
-          <button class="btn btn-accent" name="accion" value="aprobar" data-confirmar-click="¿Apruebas el presupuesto? Empezaremos el trabajo.">Aprobar presupuesto</button>
-          <button class="btn" name="accion" value="rechazar" data-confirmar-click="¿Seguro que no apruebas el presupuesto?">No aprobar</button>
+        <form method="post" action="/t/<%= o.token %>/aprobacion" class="mt acciones-aprobar-form">
+          <% if (o.recepcion.hayIngreso && !['confirmada', 'tacita'].includes(o.recepcion.tipo)) { %>
+            <label class="check confirma-recepcion <%= faltaRecepcion ? 'falta' : '' %>">
+              <input type="checkbox" name="confirmo_recepcion" value="1" required>
+              <span>Revisé las <a href="#tab-ingreso" data-ir-seccion>fotos de ingreso</a> y confirmo que así entregué mi equipo.</span>
+            </label>
+            <% if (faltaRecepcion) { %><p class="small txt-rojo">Para aprobar, marca la casilla de confirmación de recepción.</p><% } %>
+          <% } %>
+          <div class="fila acciones-aprobar">
+            <button class="btn btn-accent" name="accion" value="aprobar" data-confirmar-click="¿Apruebas el presupuesto? Empezaremos el trabajo.">Aprobar presupuesto</button>
+            <button class="btn" name="accion" value="rechazar" formnovalidate data-confirmar-click="¿Seguro que no apruebas el presupuesto?">No aprobar</button>
+          </div>
         </form>
         <p class="muted small mt">¿Dudas? Escríbenos por WhatsApp antes de decidir.</p>
       <% } %>
