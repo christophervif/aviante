@@ -697,3 +697,13 @@ label textarea, label input, label select { font-weight: 400; }
 .confirma-recepcion { align-items: flex-start; padding: .65rem .75rem; border-radius: 10px; background: #F4F6F8; border: 1px solid var(--line); margin-bottom: .6rem; }
 .confirma-recepcion.falta { border-color: #e5484d; background: #fff1f1; }
 .confirma-recepcion input { margin-top: .2rem; }
+
+/* Agregar marca o modelo de motor desde el formulario */
+.motor-nuevo-dato { grid-column: 1 / -1; background: #f3faf7; border: 1px solid #cfe9df; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.motor-nuevo-dato[hidden] { display: none; }
+.motor-nuevo-titulo { font-weight: 600; }
+.motor-nuevo-fila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.motor-nuevo-fila input { flex: 1 1 200px; min-width: 0; }
+.motor-nuevo-error { color: #b42318; }
+.motor-nuevo-error:empty { display: none; }
+.motor-select .motor-sugerencia { grid-column: 1 / -1; }

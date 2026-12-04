@@ -68,4 +68,34 @@ async function mesesRecordatorio(perfil) {
 
 const { PERFILES } = require('./helpers');
 
-module.exports = { normalizarSerial, porSerial, asignarPropietario, registrarOEncontrar, marcasConModelos, mesesRecordatorio, PERFILES };
+// Crea una marca (o devuelve la que ya existe con ese nombre, reactivándola si estaba oculta)
+async function crearMarca(nombre) {
+  const n = String(nombre || '').trim().replace(/\s+/g, ' ');
+  if (!n) return null;
+  const ya = await db.one('SELECT id, nombre FROM motor_marcas WHERE lower(nombre) = lower($1)', [n]);
+  if (ya) {
+    await db.query('UPDATE motor_marcas SET activo = TRUE WHERE id = $1', [ya.id]);
+    return { id: ya.id, nombre: ya.nombre, nueva: false };
+  }
+  const r = await db.one(`INSERT INTO motor_marcas (nombre, orden)
+    VALUES ($1, (SELECT COALESCE(max(orden),0)+1 FROM motor_marcas)) RETURNING id, nombre`, [n]);
+  return { id: r.id, nombre: r.nombre, nueva: true };
+}
+
+// Crea un modelo (o generación) dentro de una marca; si ya existe lo devuelve
+async function crearModelo(marcaId, nombre) {
+  const n = String(nombre || '').trim().replace(/\s+/g, ' ');
+  if (!n || !marcaId) return null;
+  const marca = await db.one('SELECT id FROM motor_marcas WHERE id = $1', [marcaId]);
+  if (!marca) return null;
+  const ya = await db.one('SELECT id, nombre FROM motor_modelos WHERE marca_id = $1 AND lower(nombre) = lower($2)', [marcaId, n]);
+  if (ya) {
+    await db.query('UPDATE motor_modelos SET activo = TRUE WHERE id = $1', [ya.id]);
+    return { id: ya.id, nombre: ya.nombre, nueva: false };
+  }
+  const r = await db.one(`INSERT INTO motor_modelos (marca_id, nombre, orden)
+    VALUES ($1, $2, (SELECT COALESCE(max(orden),0)+1 FROM motor_modelos WHERE marca_id = $1)) RETURNING id, nombre`, [marcaId, n]);
+  return { id: r.id, nombre: r.nombre, nueva: true };
+}
+
+module.exports = { crearMarca, crearModelo, normalizarSerial, porSerial, asignarPropietario, registrarOEncontrar, marcasConModelos, mesesRecordatorio, PERFILES };

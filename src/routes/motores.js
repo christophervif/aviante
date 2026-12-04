@@ -197,6 +197,25 @@ router.get('/recordatorios', async (req, res) => {
   });
 });
 
+/* ---------- Agregar marca o modelo desde los formularios ---------- */
+
+router.post('/api/motores/marcas', async (req, res) => {
+  const nombre = txt(req.body.nombre);
+  if (!nombre || nombre.length > 60) return res.status(400).json({ error: 'Escribe el nombre de la marca.' });
+  const r = await M.crearMarca(nombre);
+  res.json({ marca: { id: r.id, nombre: r.nombre, modelos: [] }, nueva: r.nueva });
+});
+
+router.post('/api/motores/modelos', async (req, res) => {
+  const nombre = txt(req.body.nombre);
+  const marcaId = idDe(req.body.marca_id);
+  if (!marcaId) return res.status(400).json({ error: 'Elige primero la marca.' });
+  if (!nombre || nombre.length > 60) return res.status(400).json({ error: 'Escribe el nombre del modelo.' });
+  const r = await M.crearModelo(marcaId, nombre);
+  if (!r) return res.status(404).json({ error: 'No se encontró la marca.' });
+  res.json({ modelo: { id: r.id, nombre: r.nombre, nota: null, preventivo: null, overhaul: null }, nueva: r.nueva });
+});
+
 /* ---------- Marcas y modelos (admin) ---------- */
 
 router.get('/config/motores', requireAdmin, async (req, res) => {

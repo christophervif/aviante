@@ -244,32 +244,130 @@
     if (b && !window.confirm(b.getAttribute('data-confirmar-click'))) ev.preventDefault();
   });
 
-  /* ---------- Marca → modelo de motor ---------- */
+  /* ---------- Marca → modelo de motor (con opción de agregar nuevos) ---------- */
+  const NUEVO = '__nuevo';
   $$('.motor-select').forEach((box) => {
     let marcas = [];
     try { marcas = JSON.parse(box.dataset.marcas || '[]'); } catch { marcas = []; }
+    const esAdmin = box.dataset.admin === '1';
     const selMarca = $('.sel-marca', box);
     const selModelo = $('.sel-modelo', box);
     const sug = $('.motor-sugerencia', box);
+    const panel = $('.motor-nuevo-dato', box);
+    const inNombre = panel && $('.motor-nuevo-nombre', panel);
+    const errNuevo = panel && $('.motor-nuevo-error', panel);
+    let creando = null; // 'marca' | 'modelo'
+    let previo = { marca: selMarca.value, modelo: '' };
+
+    // Opción "+ Agregar marca nueva…" al final de la lista de marcas
+    if (panel && !selMarca.querySelector(`option[value="${NUEVO}"]`)) {
+      selMarca.insertAdjacentHTML('beforeend', `<option value="${NUEVO}">+ Agregar marca nueva…</option>`);
+    }
     const pintarModelos = (actual) => {
       const m = marcas.find((x) => String(x.id) === selMarca.value);
       selModelo.innerHTML = m
         ? '<option value="">Elige el modelo…</option>' + m.modelos.map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')
+          + (panel ? `<option value="${NUEVO}">+ Agregar modelo / generación…</option>` : '')
         : '<option value="">Elige primero la marca</option>';
       if (actual) selModelo.value = String(actual);
+      previo.modelo = selModelo.value;
       mostrarSug();
     };
     const mostrarSug = () => {
       if (!sug) return;
       const m = marcas.find((x) => String(x.id) === selMarca.value);
       const mo = m && m.modelos.find((x) => String(x.id) === selModelo.value);
-      sug.innerHTML = mo
-        ? `Preventivo: <b>${esc(mo.preventivo || '—')}</b> · Overhaul: <b>${esc(mo.overhaul || 'a cotizar')}</b>${mo.nota ? '<br>' + esc(mo.nota) : ''}`
-        : '';
+      if (!mo) { sug.innerHTML = ''; return; }
+      const sinPaquetes = !mo.preventivo && !mo.overhaul;
+      sug.innerHTML = `Preventivo: <b>${esc(mo.preventivo || '—')}</b> · Overhaul: <b>${esc(mo.overhaul || 'a cotizar')}</b>${mo.nota ? '<br>' + esc(mo.nota) : ''}`
+        + (sinPaquetes ? `<br>Este modelo aún no tiene mantenimiento asignado${esAdmin ? ' · <a href="/config/motores#marca-' + m.id + '" target="_blank">asignarlo en Marcas y modelos</a>' : ' (pídeselo al administrador)'}.` : '');
     };
-    box.ponerMarcaModelo = (marcaId, modeloId) => { selMarca.value = String(marcaId || ''); pintarModelos(modeloId); };
-    selMarca.addEventListener('change', () => pintarModelos());
-    selModelo.addEventListener('change', mostrarSug);
+    const abrir = (tipo) => {
+      creando = tipo;
+      const m = marcas.find((x) => String(x.id) === selMarca.value);
+      $('.motor-nuevo-titulo', panel).textContent = tipo === 'marca'
+        ? 'Nombre de la nueva marca'
+        : `Nuevo modelo o generación de ${m ? m.nombre : 'la marca'}`;
+      inNombre.placeholder = tipo === 'marca' ? 'Ej. Polini' : 'Ej. Performance Line CX Gen4';
+      inNombre.value = '';
+      errNuevo.textContent = '';
+      panel.hidden = false;
+      inNombre.focus();
+    };
+    const cerrar = (revertir) => {
+      panel.hidden = true;
+      if (revertir) {
+        if (creando === 'marca') { selMarca.value = previo.marca; pintarModelos(); }
+        else selModelo.value = previo.modelo;
+        mostrarSug();
+      }
+      creando = null;
+    };
+    const guardar = async () => {
+      const nombre = inNombre.value.trim();
+      if (!nombre) { errNuevo.textContent = 'Escribe el nombre.'; inNombre.focus(); return; }
+      const btn = $('.motor-nuevo-ok', panel);
+      btn.disabled = true;
+      errNuevo.textContent = '';
+      try {
+        const cuerpo = new URLSearchParams({ nombre });
+        if (creando === 'modelo') cuerpo.set('marca_id', selMarca.value);
+        const r = await fetch(creando === 'marca' ? '/api/motores/marcas' : '/api/motores/modelos', {
+          method: 'POST', headers: { Accept: 'application/json' }, body: cuerpo,
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || 'No se pudo guardar.');
+        if (creando === 'marca') {
+          let m = marcas.find((x) => x.id === data.marca.id);
+          if (!m) {
+            m = data.marca;
+            marcas.push(m);
+            selMarca.querySelector(`option[value="${NUEVO}"]`).insertAdjacentHTML('beforebegin', `<option value="${m.id}">${esc(m.nombre)}</option>`);
+          }
+          selMarca.value = String(m.id);
+          previo.marca = selMarca.value;
+          cerrar(false);
+          pintarModelos();
+          selModelo.focus();
+        } else {
+          const m = marcas.find((x) => String(x.id) === selMarca.value);
+          if (!m.modelos.find((x) => x.id === data.modelo.id)) m.modelos.push(data.modelo);
+          cerrar(false);
+          pintarModelos(data.modelo.id);
+        }
+      } catch (e) {
+        errNuevo.textContent = e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    box.ponerMarcaModelo = (marcaId, modeloId) => { selMarca.value = String(marcaId || ''); previo.marca = selMarca.value; pintarModelos(modeloId); };
+    selMarca.addEventListener('change', () => {
+      if (selMarca.value === NUEVO) { abrir('marca'); return; }
+      if (creando) cerrar(false);
+      previo.marca = selMarca.value;
+      pintarModelos();
+    });
+    selModelo.addEventListener('change', () => {
+      if (selModelo.value === NUEVO) { abrir('modelo'); return; }
+      if (creando) cerrar(false);
+      previo.modelo = selModelo.value;
+      mostrarSug();
+    });
+    if (panel) {
+      $('.motor-nuevo-ok', panel).addEventListener('click', guardar);
+      $('.motor-nuevo-cancelar', panel).addEventListener('click', () => cerrar(true));
+      inNombre.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); guardar(); }
+        if (ev.key === 'Escape') { ev.preventDefault(); cerrar(true); }
+      });
+      // Si se envía el formulario con "+ Agregar…" elegido, no mandar ese valor
+      const form = box.closest('form');
+      if (form) form.addEventListener('submit', () => {
+        if (selMarca.value === NUEVO) selMarca.value = previo.marca;
+        if (selModelo.value === NUEVO) selModelo.value = previo.modelo;
+      });
+    }
     pintarModelos(selModelo.dataset.actual);
   });
 
