@@ -89,7 +89,10 @@ router.get('/repuestos', async (req, res) => {
       raiz = R.raizDe(ctx, elegido.id);
       tabla = R.tablaFamilia(ctx, raiz.id);
       const miembros = [raiz].concat(tabla.variaciones);
-      para = miembros.find((d) => d.id === idDe(req.query.para)) || miembros.find((d) => d.id === elegido.id) || raiz;
+      // Si se eligió una base común sin modelos, se muestra para la primera variación que sí tiene modelos
+      para = miembros.find((d) => d.id === idDe(req.query.para))
+        || miembros.find((d) => d.id === elegido.id && (d.modelos.length || !tabla.variaciones.length))
+        || tabla.variaciones.find((v) => v.modelos.length) || raiz;
       const iPara = tabla.variaciones.findIndex((v) => v.id === para.id);
       // Para cada fila de la tabla, la fila efectiva del motor elegido (la que va al pedido)
       for (const f of tabla.filas) {

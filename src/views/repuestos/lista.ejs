@@ -3,7 +3,14 @@
    const nombresModelos = (d) => d.modelos.filter(m => m.activo !== false).map(m => m.marca + ' ' + m.nombre).join(', ');
    const miembros = raiz ? [raiz].concat(tabla.variaciones) : [];
    const iPara = tabla ? tabla.variaciones.findIndex(v => v.id === para.id) : -1;
-   const fotoDe = para && para.tiene_foto ? para : (raiz && raiz.tiene_foto ? raiz : null); %>
+   const fotoDe = para && para.tiene_foto ? para : (raiz && raiz.tiene_foto ? raiz : null);
+   // Nombre corto de una variación: sin las palabras que comparte con la base (ej. "Brose Drive S Mag" -> "S Mag")
+   const corto = (d) => {
+     if (!raiz || !d) return d ? d.nombre : '';
+     const a = raiz.nombre.split(/\s+/); const b = d.nombre.split(/\s+/); let i = 0;
+     while (i < a.length && i < b.length - 1 && a[i].toLowerCase() === b[i].toLowerCase()) i++;
+     return b.slice(i).join(' ');
+   }; %>
 <div class="encabezado">
   <div>
     <div class="eyebrow eyebrow-claro">Catálogo de identificación</div>
@@ -30,7 +37,7 @@
         </a>
         <% fa.miembros.forEach(mi => { if (!mi.modelos.length && mi.nivel > 0) return; const sel = activa && para && para.id === mi.id; %>
           <a class="rp-familia-modelos <%= mi.nivel ? 'rp-variacion' : '' %> <%= sel ? 'sel' : '' %>" href="/repuestos?despiece=<%= fa.raiz.id %>&para=<%= mi.id %>">
-            <% if (mi.nivel) { %><b>↳ <%= mi.nombre %>:</b> <% } %><%= mi.modelos.map(m => m.nombre).join(' · ') || 'sin modelos' %>
+            <% if (mi.nivel) { %><b>↳ <%= mi.nombre %>:</b> <% } %><%= mi.modelos.map(m => m.nombre).join(' · ') || (mi.nivel ? 'sin modelos' : 'Base común · sin modelos') %>
           </a>
         <% }) %>
       </div>
@@ -64,7 +71,7 @@
           <% miembros.forEach(mi => { %>
             <a class="rp-para-op <%= para.id === mi.id ? 'activo' : '' %>" href="/repuestos?despiece=<%= raiz.id %>&para=<%= mi.id %>">
               <b><%= mi.nombre %></b>
-              <span><%= nombresModelos(mi) || 'Sin modelos asignados' %></span>
+              <span><%= nombresModelos(mi) || (mi.base_id ? 'Sin modelos asignados' : 'Base común: piezas que comparten todos') %></span>
             </a>
           <% }) %>
         </div>
@@ -139,10 +146,10 @@
             <thead>
               <tr>
                 <th class="rp-col-pedir"><span class="sr">Pedir</span></th>
-                <th class="<%= iPara < 0 ? 'rp-col-para' : '' %>">Pos.<% if (tabla.variaciones.length) { %><div class="rp-th-sub"><%= raiz.nombre %></div><% } %></th>
+                <th class="<%= iPara < 0 ? 'rp-col-para' : '' %>">Pos.<% if (tabla.variaciones.length) { %><div class="rp-th-sub"><%= raiz.base_id ? raiz.nombre : (raiz.modelos.length ? corto(raiz) : 'base') %></div><% } %></th>
                 <th>Pieza</th><th>Genérico</th><th>Medidas (mm)</th><th>Estado</th>
                 <% tabla.variaciones.forEach((v, i) => { %>
-                  <th class="rp-col-var <%= i === iPara ? 'rp-col-para' : '' %>"><%= v.nombre %><div class="rp-th-sub"><%= v.modelos.map(m => m.nombre).join(' · ') %></div></th>
+                  <th class="rp-col-var <%= i === iPara ? 'rp-col-para' : '' %>" title="<%= v.nombre %>"><%= corto(v) %></th>
                 <% }) %>
               </tr>
             </thead>
@@ -162,14 +169,14 @@
                   <td>
                     <a class="rp-nombre" href="/repuestos/<%= f.repuesto_id %>"><%= f.nombre %></a>
                     <div class="muted small"><%= R.tipoLabel(f.tipo) %><% if (f.codigo_motor) { %> · <span class="mono"><%= f.codigo_motor %></span><% } else if (c) { %> · <span class="mono"><%= c.codigo %></span><% } %><% if (!f.soloEn && Number(f.cantidad) !== 1) { %> · van <%= h.cantidad(f.cantidad) %><% } %></div>
-                    <% if (f.soloEn) { %><div><span class="pill pill-azul">Solo en <%= f.soloEn.nombre %></span></div><% } %>
+                    <% if (f.soloEn) { %><div><span class="pill pill-azul">Solo en <%= corto(f.soloEn) %></span></div><% } %>
                     <% if (f.kuranko_sku) { %><div class="small"><span class="pill pill-kuranko">Kuranko</span> <span class="mono"><%= f.kuranko_sku %></span></div><% } %>
                   </td>
                   <td data-label="Genérico"><b><%= f.generico || '—' %></b><% if (f.exclusivo) { %><div><span class="tag rp-exclusivo">Exclusivo</span></div><% } %></td>
                   <td class="mono" data-label="Medidas"><%= f.medidas || '—' %> <span class="rp-mm">mm</span></td>
                   <td><span class="pill <%= e.pill %>"><%= e.label %></span></td>
                   <% tabla.variaciones.forEach((v, i) => { const ce = f.celdas[i]; %>
-                    <td class="rp-col-var <%= i === iPara ? 'rp-col-para' : '' %>" data-label="<%= v.nombre %>">
+                    <td class="rp-col-var <%= i === iPara ? 'rp-col-para' : '' %>" data-label="<%= corto(v) %>">
                       <% if (ce.tipo === 'igual') { %><span class="rp-igual">igual</span>
                       <% } else if (ce.tipo === 'no') { %><span class="rp-dif rp-dif-no">No lleva</span>
                       <% } else if (ce.tipo === 'vacio') { %><span class="muted">—</span>

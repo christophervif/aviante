@@ -17,6 +17,8 @@ const TIPOS = [
   { key: 'reten', label: 'Retén' },
   { key: 'correa', label: 'Correa' },
   { key: 'engranaje', label: 'Engranaje' },
+  { key: 'empaque', label: 'Empaque / junta' },
+  { key: 'carcasa', label: 'Carcasa / tapa' },
   { key: 'electronica', label: 'Electrónica' },
   { key: 'otro', label: 'Otro' },
 ];
