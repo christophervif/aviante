@@ -1,4 +1,6 @@
-// Repuestos: catálogo propio para identificar cada pieza de cada motor y pedirla sin errores
+// Repuestos: catálogo propio para identificar cada pieza de cada motor y pedirla sin errores.
+// Los modelos del catálogo de motores (Marcas y modelos) usan un despiece; varios modelos pueden compartirlo
+// y un despiece puede ser variación de otro.
 const express = require('express');
 const db = require('../db');
 const R = require('../repuestos');
@@ -18,6 +20,7 @@ const cantidadDe = (v) => {
   const n = parseFloat(String(v ?? '').replace(',', '.'));
   return n > 0 && n < 1000 ? n : 1;
 };
+const ordenDe = (pos) => (/^\d+$/.test(pos || '') ? parseInt(pos, 10) : 900);
 
 function esImagen(buf) {
   return buf && buf.length > 12 && ((buf[0] === 0xff && buf[1] === 0xd8) || buf.slice(1, 4).toString() === 'PNG');
@@ -31,67 +34,82 @@ async function piezaOr404(req, res) {
 }
 
 const tocar = (id) => db.query('UPDATE repuestos SET actualizado_en = now() WHERE id = $1', [id]);
+const tocarDespiece = (id) => db.query('UPDATE despieces SET actualizado_en = now() WHERE id = $1', [id]);
+
+// Lista de piezas para los selectores (nombre, genérico y primer código)
+const piezasParaElegir = () => db.many(`
+  SELECT r.id, r.nombre, r.generico, r.medidas,
+         (SELECT c.codigo FROM repuesto_codigos c WHERE c.repuesto_id = r.id ORDER BY c.orden, c.id LIMIT 1) AS codigo
+  FROM repuestos r ORDER BY r.nombre, r.generico NULLS LAST, r.id`);
 
 /* ---------- Lista: por modelo, búsqueda o resumen ---------- */
 
 router.get('/repuestos', async (req, res) => {
   const q = txt(req.query.q, 80);
   const modeloId = idDe(req.query.modelo);
-  const marcas = await R.modelosConPiezas();
+  const ctx = await R.contexto();
+  const marcas = R.modelosConDespiece(ctx);
   let modelo = null;
+  let despiece = null;
   let piezas = [];
 
   if (q) {
     const nq = `%${R.normalizar(q)}%`;
     piezas = await db.many(`
-      SELECT r.*, (r.foto IS NOT NULL) AS tiene_foto,
-             (SELECT string_agg(ma.nombre || ' ' || mo.nombre || COALESCE(' · pos. ' || u.posicion, ''), ' | ' ORDER BY ma.orden, mo.orden)
-              FROM repuesto_ubicaciones u JOIN motor_modelos mo ON mo.id = u.modelo_id JOIN motor_marcas ma ON ma.id = mo.marca_id
-              WHERE u.repuesto_id = r.id) AS donde
+      SELECT r.*, r.id AS repuesto_id, (r.foto IS NOT NULL) AS tiene_foto
       FROM repuestos r
       WHERE ${R.SQL_NORMALIZAR(`concat_ws(' ', r.nombre, r.generico, r.medidas, r.kuranko_sku, r.kuranko_nombre)`)} LIKE $1
          OR EXISTS (SELECT 1 FROM repuesto_codigos c WHERE c.repuesto_id = r.id AND ${R.SQL_NORMALIZAR('c.codigo')} LIKE $1)
-         OR EXISTS (SELECT 1 FROM repuesto_ubicaciones u JOIN motor_modelos mo ON mo.id = u.modelo_id JOIN motor_marcas ma ON ma.id = mo.marca_id
-                    WHERE u.repuesto_id = r.id AND ${R.SQL_NORMALIZAR(`ma.nombre || ' ' || mo.nombre`)} LIKE $1)
+         OR EXISTS (SELECT 1 FROM despiece_piezas p WHERE p.repuesto_id = r.id AND ${R.SQL_NORMALIZAR('p.codigo_motor')} LIKE $1)
       ORDER BY r.nombre LIMIT 200`, [nq]);
+    // También por motor: piezas de los despieces de los modelos cuyo nombre coincide
+    const modelosQ = ctx.modelos.filter((m) => m.despiece_id && R.normalizar(`${m.marca} ${m.nombre}`).includes(R.normalizar(q)));
+    const ya = new Set(piezas.map((p) => p.id));
+    const extra = [...new Set(modelosQ.flatMap((m) => R.visibles(ctx, m.despiece_id).map((f) => f.repuesto_id)))].filter((id) => !ya.has(id));
+    if (extra.length) piezas = piezas.concat(await db.many('SELECT r.*, r.id AS repuesto_id FROM repuestos r WHERE r.id = ANY($1) ORDER BY r.nombre', [extra]));
+    for (const p of piezas) {
+      p.donde = R.dondeVa(ctx, p.id).map((x) => {
+        const mods = x.modelos.map((m) => `${m.marca} ${m.nombre}`).join(', ');
+        return `${mods || x.despiece.nombre}${x.fila.posicion ? ' · pos. ' + x.fila.posicion : ''}`;
+      }).join(' | ');
+    }
   } else if (modeloId) {
-    modelo = await db.one(`
-      SELECT mo.id, mo.nombre, ma.nombre AS marca, mo.nota,
-             d.modelo_id IS NOT NULL AS tiene_despiece, d.actualizado_en AS despiece_en
-      FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id
-      LEFT JOIN repuesto_despieces d ON d.modelo_id = mo.id
-      WHERE mo.id = $1`, [modeloId]);
+    modelo = ctx.modelos.find((m) => m.id === modeloId);
     if (!modelo) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'Ese modelo de motor no existe.' });
-    piezas = await db.many(`
-      SELECT r.*, (r.foto IS NOT NULL) AS tiene_foto, u.id AS ubicacion_id, u.posicion, u.cantidad, u.nota AS ubicacion_nota
-      FROM repuesto_ubicaciones u JOIN repuestos r ON r.id = u.repuesto_id
-      WHERE u.modelo_id = $1
-      ORDER BY u.orden, u.posicion, r.nombre`, [modelo.id]);
+    despiece = modelo.despiece_id ? ctx.despieces.get(modelo.despiece_id) : null;
+    if (despiece) piezas = R.visibles(ctx, despiece.id);
   }
 
-  const codigos = await R.codigosDe([...new Set(piezas.map((p) => p.id))]);
-  const resumen = modelo ? {
+  const codigos = await R.codigosDe([...new Set(piezas.map((p) => p.repuesto_id))]);
+  const resumen = despiece ? {
     total: piezas.length,
     seguras: piezas.filter(R.seguro).length,
     medir: piezas.filter((p) => !p.verificado_en && ['por_verificar', 'conflicto'].includes(p.estado)).length,
     sinMedida: piezas.filter((p) => !p.verificado_en && p.estado === 'sin_medida').length,
   } : null;
-  res.render('repuestos/lista', { marcas, modelo, piezas, codigos, resumen, q: q || '', R });
+  res.render('repuestos/lista', {
+    marcas, modelo, despiece, piezas, codigos, resumen, q: q || '', R,
+    despiecesTodos: modelo && !despiece ? [...ctx.despieces.values()] : [],
+  });
 });
 
 /* ---------- Nueva pieza ---------- */
 
 router.get('/repuestos/nueva', async (req, res) => {
-  res.render('repuestos/nueva', { modelos: await R.todosLosModelos(), modeloId: idDe(req.query.modelo), R });
+  const ctx = await R.contexto();
+  let despieceId = idDe(req.query.despiece);
+  const modeloId = idDe(req.query.modelo);
+  if (!despieceId && modeloId) despieceId = (ctx.modelos.find((m) => m.id === modeloId) || {}).despiece_id || null;
+  res.render('repuestos/nueva', { despieces: [...ctx.despieces.values()], despieceId, R });
 });
 
 router.post('/repuestos', async (req, res) => {
   const b = req.body;
   const nombre = txt(b.nombre, 160);
-  const modeloId = idDe(b.modelo_id);
+  const despieceId = idDe(b.despiece_id);
   if (!nombre) {
     req.flash('error', 'Escribe qué pieza es (por ejemplo: Rodamiento izquierdo del cigüeñal).');
-    return res.redirect('/repuestos/nueva' + (modeloId ? `?modelo=${modeloId}` : ''));
+    return res.redirect('/repuestos/nueva' + (despieceId ? `?despiece=${despieceId}` : ''));
   }
   const id = await db.tx(async (c) => {
     const r = (await c.query(`
@@ -99,10 +117,10 @@ router.post('/repuestos', async (req, res) => {
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
     [nombre, enLista(R.TIPOS, b.tipo, 'otro'), txt(b.generico, 120), txt(b.medidas, 60), txt(b.sellos, 300),
       b.exclusivo === '1', enLista(R.ESTADOS, b.estado, 'por_verificar'), txt(b.nota), txt(b.fuentes, 300)])).rows[0];
-    if (modeloId) {
+    if (despieceId) {
       const pos = txt(b.posicion, 10);
-      await c.query(`INSERT INTO repuesto_ubicaciones (repuesto_id, modelo_id, posicion, cantidad, orden) VALUES ($1,$2,$3,$4,$5)`,
-        [r.id, modeloId, pos, cantidadDe(b.cantidad), /^\d+$/.test(pos || '') ? parseInt(pos, 10) : 900]);
+      await c.query(`INSERT INTO despiece_piezas (despiece_id, repuesto_id, posicion, cantidad, codigo_motor, orden) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [despieceId, r.id, pos, cantidadDe(b.cantidad), txt(b.codigo_motor, 80), ordenDe(pos)]);
     }
     if (txt(b.codigo, 80)) {
       await c.query('INSERT INTO repuesto_codigos (repuesto_id, fuente, codigo, orden) VALUES ($1,$2,$3,1)',
@@ -114,53 +132,248 @@ router.post('/repuestos', async (req, res) => {
   res.redirect(`/repuestos/${id}`);
 });
 
-/* ---------- Foto del despiece de un modelo ---------- */
+/* ======================= Despieces ======================= */
 
-router.post('/repuestos/despiece/:modelo', express.raw({ type: 'image/*', limit: '12mb' }), async (req, res) => {
-  const modeloId = idDe(req.params.modelo);
+router.get('/repuestos/despieces', async (req, res) => {
+  const ctx = await R.contexto();
+  const despieces = [...ctx.despieces.values()].map((d) => ({ ...d, n: R.visibles(ctx, d.id).length }));
+  const variaciones = (id) => despieces.filter((d) => d.base_id === id);
+  const raices = despieces.filter((d) => !d.base_id);
+  res.render('repuestos/despieces', { raices, variaciones, despieces, sinDespiece: ctx.modelos.filter((m) => !m.despiece_id && m.activo) });
+});
+
+router.post('/repuestos/despieces', requireAdmin, async (req, res) => {
+  const b = req.body;
+  const nombre = txt(b.nombre, 120);
+  const desdeId = idDe(b.desde_id);
+  if (!nombre) {
+    req.flash('error', 'Ponle un nombre al despiece.');
+    return res.redirect('/repuestos/despieces');
+  }
+  try {
+    const id = await db.tx(async (c) => {
+      const modo = b.modo === 'variacion' && desdeId ? 'variacion' : (b.modo === 'clonar' && desdeId ? 'clonar' : 'vacio');
+      const d = (await c.query('INSERT INTO despieces (nombre, base_id) VALUES ($1,$2) RETURNING id',
+        [nombre, modo === 'variacion' ? desdeId : null])).rows[0];
+      if (modo === 'clonar') {
+        const ctx = await R.contexto();
+        for (const f of R.visibles(ctx, desdeId)) {
+          await c.query(`INSERT INTO despiece_piezas (despiece_id, repuesto_id, posicion, cantidad, nota, codigo_motor, orden)
+                         VALUES ($1,$2,$3,$4,$5,$6,$7)`, [d.id, f.repuesto_id, f.posicion, f.cantidad, f.nota, f.codigo_motor, f.orden]);
+        }
+      }
+      return d.id;
+    });
+    req.flash('ok', 'Despiece creado. Asígnale los modelos de tu catálogo que lo usan.');
+    res.redirect(`/repuestos/despieces/${id}`);
+  } catch (e) {
+    req.flash('error', e.code === '23505' ? 'Ya existe un despiece con ese nombre.' : 'No se pudo crear el despiece.');
+    res.redirect('/repuestos/despieces');
+  }
+});
+
+router.get('/repuestos/despieces/:id', async (req, res) => {
+  const ctx = await R.contexto();
+  const d = ctx.despieces.get(idDe(req.params.id) || 0);
+  if (!d) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'Ese despiece no existe.' });
+  const filas = R.efectivas(ctx, d.id);
+  const codigos = await R.codigosDe([...new Set(filas.map((f) => f.repuesto_id).filter(Boolean))]);
+  // Bases posibles para convertirlo en variación: raíces distintas de él
+  const bases = [...ctx.despieces.values()].filter((x) => !x.base_id && x.id !== d.id);
+  const hijas = [...ctx.despieces.values()].filter((x) => x.base_id === d.id);
+  res.render('repuestos/despiece', {
+    d, filas, codigos, bases, hijas, R,
+    modelos: ctx.modelos.filter((m) => m.activo || m.despiece_id === d.id),
+    despiecesPorId: ctx.despieces,
+    piezas: await piezasParaElegir(),
+  });
+});
+
+router.post('/repuestos/despieces/:id', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  try {
+    await db.query('UPDATE despieces SET nombre = COALESCE($2, nombre), codigos_motor = $3, nota = $4, actualizado_en = now() WHERE id = $1',
+      [id, txt(req.body.nombre, 120), txt(req.body.codigos_motor, 500), txt(req.body.nota)]);
+    req.flash('ok', 'Despiece actualizado.');
+  } catch (e) {
+    req.flash('error', e.code === '23505' ? 'Ya existe un despiece con ese nombre.' : 'No se pudo guardar.');
+  }
+  res.redirect(`/repuestos/despieces/${id}`);
+});
+
+// Modelos del catálogo de motores que usan este despiece
+router.post('/repuestos/despieces/:id/modelos', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const ids = [].concat(req.body.modelo_ids || []).map(idDe).filter(Boolean);
+  await db.tx(async (c) => {
+    await c.query('UPDATE motor_modelos SET despiece_id = NULL WHERE despiece_id = $1 AND NOT (id = ANY($2))', [id, ids]);
+    if (ids.length) await c.query('UPDATE motor_modelos SET despiece_id = $1 WHERE id = ANY($2)', [id, ids]);
+  });
+  req.flash('ok', 'Modelos asignados.');
+  res.redirect(`/repuestos/despieces/${id}#modelos`);
+});
+
+// Asignar desde la vista de un modelo que aún no tiene despiece
+router.post('/repuestos/modelo/:modelo/despiece', requireAdmin, async (req, res) => {
+  const modeloId = idDe(req.params.modelo) || 0;
+  await db.query('UPDATE motor_modelos SET despiece_id = $2 WHERE id = $1', [modeloId, idDe(req.body.despiece_id)]);
+  res.redirect(`/repuestos?modelo=${modeloId}`);
+});
+
+// Agregar una pieza (en una variación, queda como "solo aquí")
+router.post('/repuestos/despieces/:id/filas', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const repuestoId = idDe(req.body.repuesto_id);
+  if (repuestoId) {
+    const pos = txt(req.body.posicion, 10);
+    await db.query(`INSERT INTO despiece_piezas (despiece_id, repuesto_id, posicion, cantidad, codigo_motor, nota, orden) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [id, repuestoId, pos, cantidadDe(req.body.cantidad), txt(req.body.codigo_motor, 80), txt(req.body.nota, 200), ordenDe(pos)]);
+    await tocarDespiece(id);
+  }
+  res.redirect(`/repuestos/despieces/${id}#piezas`);
+});
+
+// Editar una fila propia (pieza, posición, cantidad, código en este motor, nota)
+router.post('/repuestos/despieces/:id/filas/:fid', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const pos = txt(req.body.posicion, 10);
+  await db.query(`UPDATE despiece_piezas SET repuesto_id = COALESCE($3, repuesto_id), posicion = $4, cantidad = $5, codigo_motor = $6, nota = $7, orden = $8
+                  WHERE id = $2 AND despiece_id = $1 AND NOT quitar`,
+  [id, idDe(req.params.fid) || 0, idDe(req.body.repuesto_id), pos, cantidadDe(req.body.cantidad), txt(req.body.codigo_motor, 80), txt(req.body.nota, 200), ordenDe(pos)]);
+  await tocarDespiece(id);
+  res.redirect(`/repuestos/despieces/${id}#piezas`);
+});
+
+// Borrar una fila propia: quita la pieza, deshace un cambio (vuelve a heredar) o restaura una quitada
+router.post('/repuestos/despieces/:id/filas/:fid/eliminar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  await db.query('DELETE FROM despiece_piezas WHERE id = $2 AND despiece_id = $1', [id, idDe(req.params.fid) || 0]);
+  await tocarDespiece(id);
+  res.redirect(`/repuestos/despieces/${id}#piezas`);
+});
+
+// En una variación: cambiar una fila heredada (otra pieza, posición, cantidad o código)
+router.post('/repuestos/despieces/:id/cambiar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const origen = idDe(req.body.origen);
+  const ctx = await R.contexto();
+  const heredada = R.efectivas(ctx, id).find((f) => f.origen === origen && f.var === 'heredada');
+  if (heredada) {
+    const pos = txt(req.body.posicion, 10);
+    await db.query(`INSERT INTO despiece_piezas (despiece_id, repuesto_id, posicion, cantidad, codigo_motor, nota, orden, reemplaza_id)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [id, idDe(req.body.repuesto_id) || heredada.repuesto_id, pos, cantidadDe(req.body.cantidad), txt(req.body.codigo_motor, 80),
+      txt(req.body.nota, 200), ordenDe(pos), origen]);
+    await tocarDespiece(id);
+  }
+  res.redirect(`/repuestos/despieces/${id}#piezas`);
+});
+
+// En una variación: quitar una fila heredada
+router.post('/repuestos/despieces/:id/quitar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const origen = idDe(req.body.origen);
+  const ctx = await R.contexto();
+  const f = R.efectivas(ctx, id).find((x) => x.origen === origen && x.var === 'heredada');
+  if (f) {
+    await db.query('INSERT INTO despiece_piezas (despiece_id, reemplaza_id, quitar, orden) VALUES ($1,$2,TRUE,$3)', [id, origen, f.orden]);
+    await tocarDespiece(id);
+  }
+  res.redirect(`/repuestos/despieces/${id}#piezas`);
+});
+
+// Convertir un despiece en variación de otro (deja solo las diferencias)
+router.post('/repuestos/despieces/:id/variacion', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  try {
+    await db.tx((c) => c.query('SELECT despiece_hacer_variacion($1, $2)', [id, idDe(req.body.base_id)]));
+    req.flash('ok', 'Ahora es una variación: solo guarda lo que cambia.');
+  } catch (e) {
+    req.flash('error', 'No se pudo convertir: ' + e.message);
+  }
+  res.redirect(`/repuestos/despieces/${id}`);
+});
+
+// Volver independiente: copia las piezas efectivas y corta la herencia
+router.post('/repuestos/despieces/:id/independizar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const ctx = await R.contexto();
+  const d = ctx.despieces.get(id);
+  if (d && d.base_id) {
+    if ([...ctx.despieces.values()].some((x) => x.base_id === id)) {
+      req.flash('error', 'Otros despieces son variaciones de este: no se puede independizar todavía.');
+      return res.redirect(`/repuestos/despieces/${id}`);
+    }
+    const filas = R.visibles(ctx, id);
+    await db.tx(async (c) => {
+      await c.query('DELETE FROM despiece_piezas WHERE despiece_id = $1', [id]);
+      for (const f of filas) {
+        await c.query(`INSERT INTO despiece_piezas (despiece_id, repuesto_id, posicion, cantidad, nota, codigo_motor, orden)
+                       VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, f.repuesto_id, f.posicion, f.cantidad, f.nota, f.codigo_motor, f.orden]);
+      }
+      await c.query('UPDATE despieces SET base_id = NULL, actualizado_en = now() WHERE id = $1', [id]);
+    });
+    req.flash('ok', 'Ahora es un despiece independiente: los cambios de la base ya no le llegan.');
+  }
+  res.redirect(`/repuestos/despieces/${id}`);
+});
+
+router.post('/repuestos/despieces/:id/eliminar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const hijas = await db.one('SELECT count(*)::int AS n FROM despieces WHERE base_id = $1', [id]);
+  if (hijas.n) {
+    req.flash('error', 'Otros despieces son variaciones de este. Elimina o independiza esas variaciones primero.');
+    return res.redirect(`/repuestos/despieces/${id}`);
+  }
+  await db.query('DELETE FROM despieces WHERE id = $1', [id]);
+  req.flash('ok', 'Despiece eliminado. Las piezas siguen en el catálogo.');
+  res.redirect('/repuestos/despieces');
+});
+
+/* ---------- Foto del despiece ---------- */
+
+router.post('/repuestos/despieces/:id/foto', express.raw({ type: 'image/*', limit: '12mb' }), async (req, res) => {
   if (!esImagen(req.body)) return res.status(400).json({ error: 'El archivo no es una imagen válida' });
-  const existe = await db.one('SELECT id FROM motor_modelos WHERE id = $1', [modeloId || 0]);
-  if (!existe) return res.status(404).json({ error: 'El modelo no existe' });
-  await db.query(`
-    INSERT INTO repuesto_despieces (modelo_id, foto, foto_mime, foto_ancho, foto_alto) VALUES ($1,$2,$3,$4,$5)
-    ON CONFLICT (modelo_id) DO UPDATE SET foto = EXCLUDED.foto, foto_mime = EXCLUDED.foto_mime,
-      foto_ancho = EXCLUDED.foto_ancho, foto_alto = EXCLUDED.foto_alto, actualizado_en = now()`,
-  [modeloId, req.body, req.body[0] === 0xff ? 'image/jpeg' : 'image/png', idDe(req.query.ancho), idDe(req.query.alto)]);
+  const r = await db.query(`UPDATE despieces SET foto = $2, foto_mime = $3, foto_ancho = $4, foto_alto = $5, foto_en = now(), actualizado_en = now()
+                            WHERE id = $1`,
+  [idDe(req.params.id) || 0, req.body, req.body[0] === 0xff ? 'image/jpeg' : 'image/png', idDe(req.query.ancho), idDe(req.query.alto)]);
+  if (!r.rowCount) return res.status(404).json({ error: 'El despiece no existe' });
   res.json({ ok: true });
 });
 
-router.get('/repuestos/despiece/:modelo', async (req, res) => {
-  const f = await db.one('SELECT foto, foto_mime FROM repuesto_despieces WHERE modelo_id = $1', [idDe(req.params.modelo) || 0]);
+router.get('/repuestos/despieces/:id/foto', async (req, res) => {
+  const f = await db.one('SELECT foto, foto_mime FROM despieces WHERE id = $1 AND foto IS NOT NULL', [idDe(req.params.id) || 0]);
   if (!f) return res.status(404).end();
   res.set('Content-Type', f.foto_mime);
   res.set('Cache-Control', 'private, max-age=300');
   res.send(f.foto);
 });
 
-/* ---------- Ficha ---------- */
+/* ======================= Ficha de una pieza ======================= */
 
 router.get('/repuestos/:id', async (req, res) => {
   const r = await piezaOr404(req, res);
   if (!r) return;
-  const [codigos, equivalencias, ubicaciones, modelos] = await Promise.all([
+  const ctx = await R.contexto();
+  const [codigos, equivalencias] = await Promise.all([
     db.many('SELECT * FROM repuesto_codigos WHERE repuesto_id = $1 ORDER BY orden, id', [r.id]),
     db.many(`SELECT * FROM repuesto_equivalencias WHERE repuesto_id = $1
              ORDER BY array_position(ARRAY['original','directo','observacion','no_sirve'], nivel), orden, id`, [r.id]),
-    db.many(`SELECT u.*, mo.nombre AS modelo, ma.nombre AS marca FROM repuesto_ubicaciones u
-             JOIN motor_modelos mo ON mo.id = u.modelo_id JOIN motor_marcas ma ON ma.id = mo.marca_id
-             WHERE u.repuesto_id = $1 ORDER BY ma.orden, ma.nombre, mo.orden, mo.nombre`, [r.id]),
-    R.todosLosModelos(),
   ]);
+  const donde = R.dondeVa(ctx, r.id);
   // Otras piezas con la misma medida: ayuda a no confundirlas
   const mismas = r.medidas ? await db.many(`
-    SELECT r2.id, r2.nombre, r2.generico,
-           (SELECT string_agg(DISTINCT ma.nombre, ', ') FROM repuesto_ubicaciones u JOIN motor_modelos mo ON mo.id = u.modelo_id
-            JOIN motor_marcas ma ON ma.id = mo.marca_id WHERE u.repuesto_id = r2.id) AS marcas
-    FROM repuestos r2 WHERE r2.id <> $1 AND ${R.SQL_NORMALIZAR('r2.medidas')} = $2
-    ORDER BY r2.nombre LIMIT 10`, [r.id, R.normalizar(r.medidas)]) : [];
-  const volver = idDe(req.query.modelo) || (ubicaciones[0] && ubicaciones[0].modelo_id) || null;
+    SELECT r2.id, r2.nombre, r2.generico FROM repuestos r2
+    WHERE r2.id <> $1 AND ${R.SQL_NORMALIZAR('r2.medidas')} = $2 ORDER BY r2.nombre LIMIT 10`, [r.id, R.normalizar(r.medidas)]) : [];
+  for (const m of mismas) {
+    m.motores = [...new Set(R.dondeVa(ctx, m.id).flatMap((x) => x.modelos.map((mo) => mo.marca)))].join(', ');
+  }
+  const modeloVolver = idDe(req.query.modelo);
+  const primerModelo = donde.flatMap((x) => x.modelos)[0];
   res.render('repuestos/ficha', {
-    r, codigos, equivalencias, ubicaciones, modelos, mismas, volver, R,
+    r, codigos, equivalencias, donde, mismas, R,
+    volver: modeloVolver || (primerModelo && primerModelo.id) || null,
+    despieces: [...ctx.despieces.values()],
     stockModo: require('../stock').config().modo,
   });
 });
@@ -196,6 +409,21 @@ router.post('/repuestos/:id/verificar', async (req, res) => {
     req.flash('ok', 'Pieza verificada en el taller.');
   }
   res.redirect(`/repuestos/${id}`);
+});
+
+/* ---------- Agregar la pieza a un despiece desde su ficha ---------- */
+
+router.post('/repuestos/:id/en-despiece', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const despieceId = idDe(req.body.despiece_id);
+  if (despieceId) {
+    const pos = txt(req.body.posicion, 10);
+    await db.query(`INSERT INTO despiece_piezas (despiece_id, repuesto_id, posicion, cantidad, codigo_motor, orden) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [despieceId, id, pos, cantidadDe(req.body.cantidad), txt(req.body.codigo_motor, 80), ordenDe(pos)]);
+    await tocarDespiece(despieceId);
+    req.flash('ok', 'Pieza agregada al despiece.');
+  }
+  res.redirect(`/repuestos/${id}#donde`);
 });
 
 /* ---------- Códigos ---------- */
@@ -238,26 +466,6 @@ router.post('/repuestos/:id/equivalencias/:eid/eliminar', async (req, res) => {
   res.redirect(`/repuestos/${id}#sirve`);
 });
 
-/* ---------- Dónde va (motores y posición) ---------- */
-
-router.post('/repuestos/:id/ubicaciones', async (req, res) => {
-  const id = idDe(req.params.id) || 0;
-  const modeloId = idDe(req.body.modelo_id);
-  if (modeloId) {
-    const pos = txt(req.body.posicion, 10);
-    await db.query(`INSERT INTO repuesto_ubicaciones (repuesto_id, modelo_id, posicion, cantidad, nota, orden) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [id, modeloId, pos, cantidadDe(req.body.cantidad), txt(req.body.nota, 200), /^\d+$/.test(pos || '') ? parseInt(pos, 10) : 900]);
-    await tocar(id);
-  }
-  res.redirect(`/repuestos/${id}#donde`);
-});
-
-router.post('/repuestos/:id/ubicaciones/:uid/eliminar', async (req, res) => {
-  const id = idDe(req.params.id) || 0;
-  await db.query('DELETE FROM repuesto_ubicaciones WHERE id = $1 AND repuesto_id = $2', [idDe(req.params.uid) || 0, id]);
-  res.redirect(`/repuestos/${id}#donde`);
-});
-
 /* ---------- SKU de Kuranko ---------- */
 
 router.post('/repuestos/:id/kuranko', async (req, res) => {
@@ -292,10 +500,14 @@ router.get('/repuestos/:id/foto', async (req, res) => {
 
 router.post('/repuestos/:id/eliminar', requireAdmin, async (req, res) => {
   const id = idDe(req.params.id) || 0;
-  const u = await db.one('SELECT min(modelo_id) AS modelo FROM repuesto_ubicaciones WHERE repuesto_id = $1', [id]);
+  const usada = await db.one('SELECT count(*)::int AS n FROM despiece_piezas WHERE repuesto_id = $1', [id]);
+  if (usada.n && req.body.confirmar !== '1') {
+    req.flash('error', 'La pieza está en algún despiece. Confirma para eliminarla de todos.');
+    return res.redirect(`/repuestos/${id}`);
+  }
   await db.query('DELETE FROM repuestos WHERE id = $1', [id]);
   req.flash('ok', 'Pieza eliminada del catálogo.');
-  res.redirect(u && u.modelo ? `/repuestos?modelo=${u.modelo}` : '/repuestos');
+  res.redirect('/repuestos');
 });
 
 module.exports = router;

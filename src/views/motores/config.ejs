@@ -39,8 +39,7 @@
                   <label class="check"><input type="checkbox" name="activo" value="1" <%= mo.activo ? 'checked' : '' %>></label>
                   <span class="fila">
                     <button class="btn btn-sm" type="submit">Guardar</button>
-                    <button class="btn-x" type="submit" name="accion" value="eliminar" formnovalidate title="Eliminar" aria-label="Eliminar modelo"
-                      data-confirmar-click="<%= uso[mo.id] ? 'Este modelo tiene motores registrados: se ocultará en lugar de eliminarse. ¿Continuar?' : '¿Eliminar el modelo ' + mo.nombre + '?' %>">×</button>
+                    <a class="btn-x" href="/config/motores/modelos/<%= mo.id %>/eliminar" title="Eliminar" aria-label="Eliminar modelo <%= mo.nombre %>">×</a>
                   </span>
                 </form>
       <% }) %>

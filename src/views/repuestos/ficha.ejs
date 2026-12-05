@@ -62,7 +62,7 @@
         <% if (mismas.length) { %>
           <p class="small sin-margen">Otras piezas con la misma medida (<span class="mono"><%= r.medidas %></span>):</p>
           <ul class="small rp-mismas">
-            <% mismas.forEach(m => { %><li><a href="/repuestos/<%= m.id %>"><%= m.nombre %></a><%= m.marcas ? ' · ' + m.marcas : '' %><%= m.generico ? ' · ' + m.generico : '' %></li><% }) %>
+            <% mismas.forEach(m => { %><li><a href="/repuestos/<%= m.id %>"><%= m.nombre %></a><%= m.motores ? ' · ' + m.motores : '' %><%= m.generico ? ' · ' + m.generico : '' %></li><% }) %>
           </ul>
         <% } %>
       </section>
@@ -97,8 +97,8 @@
       <section class="card card-peligro">
         <details>
           <summary>Eliminar pieza</summary>
-          <p class="small">Se borra del catálogo con sus códigos, equivalencias y ubicaciones. No afecta a las órdenes.</p>
-          <form method="post" action="/repuestos/<%= r.id %>/eliminar"><button class="btn btn-peligro btn-sm" type="submit">Eliminar definitivamente</button></form>
+          <p class="small">Se borra del catálogo con sus códigos y equivalencias, y sale de todos los despieces. No afecta a las órdenes.</p>
+          <form method="post" action="/repuestos/<%= r.id %>/eliminar"><input type="hidden" name="confirmar" value="1"><button class="btn btn-peligro btn-sm" type="submit">Eliminar definitivamente</button></form>
         </details>
       </section>
     <% } %>
@@ -122,33 +122,42 @@
 
     <section class="card" id="donde">
       <h2>Dónde va</h2>
-      <% if (!ubicaciones.length) { %><p class="muted small">Todavía no está asignada a ningún motor.</p><% } %>
+      <% if (!donde.length) { %><p class="muted small">Todavía no está en ningún despiece.</p><% } %>
       <ul class="rp-ubic">
-        <% ubicaciones.forEach(u => { %>
+        <% donde.forEach(x => { %>
           <li>
-            <span class="rp-pos"><%= u.posicion || '—' %></span>
-            <a href="/repuestos?modelo=<%= u.modelo_id %>"><b><%= u.marca %> <%= u.modelo %></b></a>
-            <span class="muted small"><%= Number(u.cantidad) !== 1 ? '× ' + h.cantidad(u.cantidad) : '' %><%= u.nota ? ' · ' + u.nota : '' %></span>
-            <form method="post" action="/repuestos/<%= r.id %>/ubicaciones/<%= u.id %>/eliminar"><button class="btn-x" type="submit" aria-label="Quitar de <%= u.marca %> <%= u.modelo %>">×</button></form>
+            <span class="rp-pos"><%= x.fila.posicion || '—' %></span>
+            <div>
+              <a href="/repuestos/despieces/<%= x.despiece.id %>"><b><%= x.despiece.nombre %></b></a>
+              <% if (x.fila.var === 'heredada' || x.fila.var === 'cambiada') { %><span class="pill <%= R.VARIACION[x.fila.var].pill %>"><%= R.VARIACION[x.fila.var].label %></span><% } %>
+              <div class="muted small">
+                <%= x.modelos.length ? x.modelos.map(m => m.marca + ' ' + m.nombre).join(', ') : 'Ningún modelo asignado' %><%= Number(x.fila.cantidad) !== 1 ? ' · van ' + h.cantidad(x.fila.cantidad) : '' %>
+              </div>
+              <% if (x.fila.codigo_motor) { %><div class="small">En este motor: <span class="mono"><b><%= x.fila.codigo_motor %></b></span></div><% } %>
+            </div>
           </li>
         <% }) %>
       </ul>
-      <details class="manual">
-        <summary>Agregar a otro motor</summary>
-        <form method="post" action="/repuestos/<%= r.id %>/ubicaciones" class="form mt">
-          <label>Motor
-            <select name="modelo_id" required>
-              <option value="">Elige…</option>
-              <% modelos.forEach(m => { %><option value="<%= m.id %>"><%= m.marca %> <%= m.nombre %></option><% }) %>
-            </select>
-          </label>
-          <div class="grid-2 compacto">
-            <label>Posición <input name="posicion" maxlength="10" placeholder="5 o +"></label>
-            <label>Cantidad <input name="cantidad" type="number" min="1" step="1" value="1"></label>
-          </div>
-          <div><button class="btn btn-sm btn-accent" type="submit">Agregar</button></div>
-        </form>
-      </details>
+      <% if (user.rol === 'admin') { %>
+        <details class="manual">
+          <summary>Agregar a un despiece</summary>
+          <form method="post" action="/repuestos/<%= r.id %>/en-despiece" class="form mt">
+            <label>Despiece
+              <select name="despiece_id" required>
+                <option value="">Elige…</option>
+                <% despieces.forEach(d => { %><option value="<%= d.id %>"><%= d.nombre %><%= d.modelos.length ? ' · ' + d.modelos.map(m => m.nombre).join(', ') : '' %></option><% }) %>
+              </select>
+            </label>
+            <div class="grid-2 compacto">
+              <label>Posición <input name="posicion" maxlength="10" placeholder="5 o +"></label>
+              <label>Cantidad <input name="cantidad" type="number" min="1" step="1" value="1"></label>
+            </div>
+            <label>Código en este motor (si es distinto) <input name="codigo_motor" maxlength="80"></label>
+            <div><button class="btn btn-sm btn-accent" type="submit">Agregar</button></div>
+          </form>
+        </details>
+        <p class="muted small mt-sm">Para cambiar o quitar la pieza de un despiece, ábrelo.</p>
+      <% } %>
     </section>
 
     <section class="card">

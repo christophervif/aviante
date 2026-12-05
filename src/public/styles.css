@@ -780,3 +780,12 @@ label textarea, label input, label select { font-weight: 400; }
   .rp-tabla td[data-label] b, .rp-tabla td[data-label] div { display: inline; }
   .rp-mm { display: inline; }
 }
+.rp-item-variacion { padding-left: 1.25rem !important; background: #fbfcfd; }
+.rp-antes { color: var(--ambar); font-weight: 600; }
+.rp-acciones { margin-top: .35rem; }
+.rp-acciones summary { font-size: .85rem; }
+.rp-checks { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .2rem 0 .5rem; }
+.rp-despiece-info a b { color: var(--navy); }
+.rp-ubic li > div { min-width: 0; }
+.rp-ubic li .pill { margin-left: .3rem; }
+a.btn-x { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

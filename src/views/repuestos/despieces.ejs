@@ -1,0 +1,77 @@
+<%- include('../partials/head', { titulo: 'Despieces' }) %>
+<a class="link" href="/repuestos">← Repuestos</a>
+<div class="encabezado">
+  <div>
+    <div class="eyebrow eyebrow-claro">Repuestos</div>
+    <h1>Despieces</h1>
+    <p class="muted">La lista de piezas de un motor. Varios modelos de tu catálogo de motores pueden usar el mismo despiece, y un despiece puede ser variación de otro: hereda todo y solo guarda lo que cambia.</p>
+  </div>
+</div>
+
+<div class="dos-col">
+  <div class="col-principal">
+    <section class="card lista-simple">
+      <% if (!raices.length) { %><p class="muted">Todavía no hay despieces.</p><% } %>
+      <% raices.forEach(d => { %>
+        <a class="item" href="/repuestos/despieces/<%= d.id %>">
+          <div>
+            <b><%= d.nombre %></b>
+            <div class="muted small"><%= d.modelos.length ? d.modelos.map(m => m.marca + ' ' + m.nombre).join(', ') : 'Ningún modelo asignado' %></div>
+          </div>
+          <div class="muted small t-der"><%= d.n %> piezas<%= d.tiene_foto ? ' · foto' : '' %></div>
+        </a>
+        <% variaciones(d.id).forEach(v => { %>
+          <a class="item rp-item-variacion" href="/repuestos/despieces/<%= v.id %>">
+            <div>
+              <span class="muted small">↳ Variación</span> <b><%= v.nombre %></b>
+              <div class="muted small"><%= v.modelos.length ? v.modelos.map(m => m.marca + ' ' + m.nombre).join(', ') : 'Ningún modelo asignado' %></div>
+            </div>
+            <div class="muted small t-der"><%= v.n %> piezas<%= v.tiene_foto ? ' · foto' : '' %></div>
+          </a>
+        <% }) %>
+      <% }) %>
+      <% despieces.filter(d => d.base_id && !raices.some(r => r.id === d.base_id)).forEach(v => { %>
+        <a class="item rp-item-variacion" href="/repuestos/despieces/<%= v.id %>">
+          <div><span class="muted small">↳ Variación de <%= v.base ? v.base.nombre : '—' %></span> <b><%= v.nombre %></b>
+            <div class="muted small"><%= v.modelos.map(m => m.marca + ' ' + m.nombre).join(', ') || 'Ningún modelo asignado' %></div></div>
+          <div class="muted small t-der"><%= v.n %> piezas</div>
+        </a>
+      <% }) %>
+    </section>
+  </div>
+
+  <aside class="col-lateral">
+    <% if (user.rol === 'admin') { %>
+      <section class="card">
+        <h2>Nuevo despiece</h2>
+        <form method="post" action="/repuestos/despieces" class="form">
+          <label>Nombre <input name="nombre" required maxlength="120" placeholder="Shimano EP8"></label>
+          <fieldset class="rp-fieldset">
+            <legend>Cómo empezar</legend>
+            <label class="check"><input type="radio" name="modo" value="vacio" checked> Vacío</label>
+            <label class="check"><input type="radio" name="modo" value="variacion"> Variación de otro (hereda y solo guarda lo que cambia)</label>
+            <label class="check"><input type="radio" name="modo" value="clonar"> Copia de otro (independiente)</label>
+            <label class="mt-sm">Despiece de partida
+              <select name="desde_id">
+                <option value="">—</option>
+                <% despieces.forEach(d => { %><option value="<%= d.id %>"><%= d.nombre %></option><% }) %>
+              </select>
+            </label>
+          </fieldset>
+          <div><button class="btn btn-accent" type="submit">Crear</button></div>
+        </form>
+      </section>
+    <% } %>
+
+    <section class="card">
+      <h2>Modelos sin despiece</h2>
+      <% if (!sinDespiece.length) { %><p class="muted small">Todos los modelos activos de tu catálogo tienen despiece.</p><% } else { %>
+        <p class="muted small">De tu catálogo de motores (Ajustes → Marcas y modelos). Asígnales un despiece desde la página del despiece.</p>
+        <ul class="small rp-mismas">
+          <% sinDespiece.forEach(m => { %><li><a href="/repuestos?modelo=<%= m.id %>"><%= m.marca %> <%= m.nombre %></a></li><% }) %>
+        </ul>
+      <% } %>
+    </section>
+  </aside>
+</div>
+<%- include('../partials/foot') %>

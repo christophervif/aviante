@@ -1,0 +1,65 @@
+<%- include('../partials/head', { titulo: 'Eliminar modelo ' + mo.nombre }) %>
+<a class="link" href="/config/motores#marca-<%= mo.marca_id %>">← Marcas y modelos</a>
+<div class="encabezado">
+  <div>
+    <div class="eyebrow eyebrow-claro">Eliminar modelo</div>
+    <h1><%= mo.marca %> <%= mo.nombre %></h1>
+  </div>
+</div>
+
+<% if (mo.motores.length) { %>
+  <section class="card card-peligro">
+    <h2>⚠ Este modelo tiene <%= mo.motores.length %> motor<%= mo.motores.length === 1 ? '' : 'es' %> con número de serie</h2>
+    <p>Si lo eliminas sin más, esos motores quedarían sin modelo. Primero elige a qué modelo pasarlos: conservan su número de serie, su propietario y todo su historial de servicios.</p>
+    <div class="tabla-wrap">
+      <table class="tabla">
+        <thead><tr><th>S/N</th><th>Propietario</th><th class="num">Servicios</th></tr></thead>
+        <tbody>
+          <% mo.motores.forEach(m => { %>
+            <tr><td class="mono"><a href="/motores/<%= m.id %>"><%= m.serial %></a></td><td><%= m.cliente_nombre || '—' %></td><td class="num"><%= m.n_ordenes %></td></tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <form method="post" action="/config/motores/modelos/<%= mo.id %>/eliminar" class="form mt"
+          data-confirmar="Se pasarán <%= mo.motores.length %> motor(es) al modelo elegido y se eliminará <%= mo.marca %> <%= mo.nombre %>. ¿Continuar?">
+      <input type="hidden" name="accion" value="mover">
+      <label>Pasar los motores a
+        <select name="destino_id" required>
+          <option value="">Elige el modelo correcto…</option>
+          <% otros.forEach(ma => { %>
+            <optgroup label="<%= ma.nombre %>">
+              <% ma.modelos.forEach(x => { %><option value="<%= x.id %>"><%= ma.nombre %> <%= x.nombre %><%= x.activo ? '' : ' (oculto)' %></option><% }) %>
+            </optgroup>
+          <% }) %>
+        </select>
+      </label>
+      <div><button class="btn btn-peligro" type="submit">Pasar motores y eliminar modelo</button></div>
+    </form>
+  </section>
+<% } else { %>
+  <section class="card card-peligro">
+    <h2>¿Eliminar <%= mo.marca %> <%= mo.nombre %>?</h2>
+    <p>No tiene motores registrados con número de serie. Esta acción no se puede deshacer.</p>
+    <form method="post" action="/config/motores/modelos/<%= mo.id %>/eliminar" data-confirmar="¿Eliminar definitivamente <%= mo.marca %> <%= mo.nombre %>?">
+      <input type="hidden" name="accion" value="eliminar">
+      <button class="btn btn-peligro" type="submit">Eliminar modelo</button>
+    </form>
+  </section>
+<% } %>
+
+<% if (mo.despiece) { %>
+  <section class="card card-aviso">
+    <p class="sin-margen">Usa el despiece <a href="/repuestos/despieces/<%= mo.despiece.id %>"><b><%= mo.despiece.nombre %></b></a>. El despiece y sus piezas no se borran: solo deja de estar asignado a este modelo.</p>
+  </section>
+<% } %>
+
+<section class="card">
+  <h2>¿Prefieres no borrarlo?</h2>
+  <p class="muted small">Ocultarlo lo saca de las listas al registrar motores y crear órdenes, pero los motores que ya lo tienen lo conservan.</p>
+  <form method="post" action="/config/motores/modelos/<%= mo.id %>/eliminar">
+    <input type="hidden" name="accion" value="ocultar">
+    <button class="btn" type="submit">Solo ocultar</button>
+  </form>
+</section>
+<%- include('../partials/foot') %>

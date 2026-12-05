@@ -1,5 +1,5 @@
 <%- include('../partials/head', { titulo: 'Nueva pieza' }) %>
-<a class="link" href="<%= modeloId ? '/repuestos?modelo=' + modeloId : '/repuestos' %>">← Repuestos</a>
+<a class="link" href="<%= despieceId ? '/repuestos/despieces/' + despieceId : '/repuestos' %>">← <%= despieceId ? 'Despiece' : 'Repuestos' %></a>
 <div class="encabezado">
   <div>
     <h1>Nueva pieza</h1>
@@ -23,15 +23,16 @@
 
   <fieldset class="rp-fieldset">
     <legend>Dónde va</legend>
-    <div class="grid-3">
-      <label>Motor
-        <select name="modelo_id">
-          <option value="">Sin asignar</option>
-          <% modelos.forEach(m => { %><option value="<%= m.id %>" <%= m.id === modeloId ? 'selected' : '' %>><%= m.marca %> <%= m.nombre %></option><% }) %>
-        </select>
-      </label>
+    <label>Despiece
+      <select name="despiece_id">
+        <option value="">Sin asignar</option>
+        <% despieces.forEach(d => { %><option value="<%= d.id %>" <%= d.id === despieceId ? 'selected' : '' %>><%= d.nombre %><%= d.modelos.length ? ' · ' + d.modelos.map(m => m.nombre).join(', ') : '' %></option><% }) %>
+      </select>
+    </label>
+    <div class="grid-3 mt-sm">
       <label>Posición en el despiece <input name="posicion" maxlength="10" placeholder="5 o +"></label>
       <label>Cantidad <input name="cantidad" type="number" min="1" step="1" value="1"></label>
+      <label>Código en este motor <input name="codigo_motor" maxlength="80" placeholder="Si el fabricante usa otro"></label>
     </div>
   </fieldset>
 

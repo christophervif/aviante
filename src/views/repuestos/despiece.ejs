@@ -1,0 +1,202 @@
+<%- include('../partials/head', { titulo: 'Despiece ' + d.nombre }) %>
+<% const admin = user.rol === 'admin';
+   const visibles = filas.filter(f => !f.quitada);
+   const quitadas = filas.filter(f => f.quitada);
+   const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+   const opcionesPieza = (sel) => piezas.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.nombre)}${p.generico ? ' · ' + esc(p.generico) : ''}${p.codigo ? ' · ' + esc(p.codigo) : ''}</option>`).join('');
+   const marcasModelos = [];
+   modelos.forEach(m => { let g = marcasModelos.find(x => x.marca === m.marca); if (!g) marcasModelos.push(g = { marca: m.marca, modelos: [] }); g.modelos.push(m); }); %>
+<a class="link" href="/repuestos/despieces">← Despieces</a>
+<div class="encabezado">
+  <div>
+    <div class="eyebrow eyebrow-claro"><%= d.base ? 'Variación' : 'Despiece' %></div>
+    <h1><%= d.nombre %></h1>
+    <% if (d.base) { %><p class="muted">Hereda las piezas de <a href="/repuestos/despieces/<%= d.base.id %>"><b><%= d.base.nombre %></b></a> y solo guarda lo que cambia. Si corriges algo en <%= d.base.nombre %>, llega aquí, salvo lo que esté cambiado.</p><% } %>
+    <% if (hijas.length) { %><p class="muted small">Variaciones de este despiece: <%- hijas.map(x => '<a href="/repuestos/despieces/' + x.id + '">' + esc(x.nombre) + '</a>').join(', ') %>. Lo que cambies aquí les llega.</p><% } %>
+  </div>
+  <div class="fila">
+    <a class="btn" href="/repuestos/nueva?despiece=<%= d.id %>">+ Pieza nueva</a>
+  </div>
+</div>
+
+<div class="dos-col">
+  <div class="col-principal">
+    <section class="card tabla-wrap" id="piezas">
+      <table class="tabla rp-tabla rp-tabla-despiece">
+        <thead><tr><th>Pos.</th><th>Pieza</th><th>Genérico · medidas</th><% if (d.base) { %><th>En esta variación</th><% } %></tr></thead>
+        <tbody>
+          <% if (!visibles.length) { %><tr><td colspan="4" class="muted">Sin piezas todavía. Agrégalas abajo.</td></tr><% } %>
+          <% visibles.forEach(f => { const va = R.VARIACION[f.var]; const c = (codigos[f.repuesto_id] || [])[0]; %>
+            <tr>
+              <td><span class="rp-pos"><%= f.posicion || '—' %></span></td>
+              <td>
+                <a class="rp-nombre" href="/repuestos/<%= f.repuesto_id %>"><%= f.nombre %></a>
+                <div class="muted small"><%= R.tipoLabel(f.tipo) %><% if (c) { %> · <span class="mono"><%= c.codigo %></span><% } %><%= Number(f.cantidad) !== 1 ? ' · van ' + h.cantidad(f.cantidad) : '' %></div>
+                <% if (f.codigo_motor) { %><div class="small">En este motor: <span class="mono"><b><%= f.codigo_motor %></b></span></div><% } %>
+                <% if (f.nota) { %><div class="small muted"><%= f.nota %></div><% } %>
+                <% if (f.var === 'cambiada' && f.antes) { %>
+                  <div class="small rp-antes">Antes: <%= f.antes.repuesto_id !== f.repuesto_id ? f.antes.nombre + ' · ' : '' %>pos. <%= f.antes.posicion || '—' %><%= Number(f.antes.cantidad) !== Number(f.cantidad) ? ' · ' + h.cantidad(f.antes.cantidad) + ' u.' : '' %></div>
+                <% } %>
+
+                <% if (admin) { %>
+                  <% if (f.var === 'heredada') { %>
+                    <details class="manual rp-acciones">
+                      <summary>Cambiar en esta variación</summary>
+                      <form method="post" action="/repuestos/despieces/<%= d.id %>/cambiar" class="form mt-sm">
+                        <input type="hidden" name="origen" value="<%= f.origen %>">
+                        <label>Pieza <select name="repuesto_id"><%- opcionesPieza(f.repuesto_id) %></select></label>
+                        <div class="grid-3">
+                          <label>Posición <input name="posicion" value="<%= f.posicion || '' %>" maxlength="10"></label>
+                          <label>Cantidad <input name="cantidad" type="number" min="1" step="1" value="<%= Number(f.cantidad) %>"></label>
+                          <label>Código en este motor <input name="codigo_motor" value="<%= f.codigo_motor || '' %>" maxlength="80"></label>
+                        </div>
+                        <div class="fila"><button class="btn btn-sm btn-accent" type="submit">Guardar cambio</button></div>
+                      </form>
+                      <form method="post" action="/repuestos/despieces/<%= d.id %>/quitar" class="mt-sm">
+                        <input type="hidden" name="origen" value="<%= f.origen %>">
+                        <button class="btn btn-sm btn-ghost txt-rojo" type="submit">Este motor no la lleva</button>
+                      </form>
+                    </details>
+                  <% } else { %>
+                    <details class="manual rp-acciones">
+                      <summary>Editar</summary>
+                      <form method="post" action="/repuestos/despieces/<%= d.id %>/filas/<%= f.fila_id %>" class="form mt-sm">
+                        <% if (f.var === 'cambiada') { %><label>Pieza <select name="repuesto_id"><%- opcionesPieza(f.repuesto_id) %></select></label><% } %>
+                        <div class="grid-3">
+                          <label>Posición <input name="posicion" value="<%= f.posicion || '' %>" maxlength="10"></label>
+                          <label>Cantidad <input name="cantidad" type="number" min="1" step="1" value="<%= Number(f.cantidad) %>"></label>
+                          <label>Código en este motor <input name="codigo_motor" value="<%= f.codigo_motor || '' %>" maxlength="80"></label>
+                        </div>
+                        <label>Nota <input name="nota" value="<%= f.nota || '' %>" maxlength="200"></label>
+                        <div class="fila"><button class="btn btn-sm btn-accent" type="submit">Guardar</button></div>
+                      </form>
+                      <form method="post" action="/repuestos/despieces/<%= d.id %>/filas/<%= f.fila_id %>/eliminar" class="mt-sm">
+                        <button class="btn btn-sm btn-ghost txt-rojo" type="submit"><%= f.var === 'cambiada' ? 'Deshacer el cambio (volver a heredar)' : 'Quitar del despiece' %></button>
+                      </form>
+                    </details>
+                  <% } %>
+                <% } %>
+              </td>
+              <td><b><%= f.generico || '—' %></b><div class="mono small"><%= f.medidas || '' %></div></td>
+              <% if (d.base) { %><td><% if (va) { %><span class="pill <%= va.pill %>"><%= va.label %></span><% } %></td><% } %>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </section>
+
+    <% if (quitadas.length) { %>
+      <section class="card">
+        <h2>No las lleva este motor</h2>
+        <p class="muted small">Están en <%= d.base ? d.base.nombre : 'la base' %>, pero no en esta variación.</p>
+        <ul class="rp-ubic">
+          <% quitadas.forEach(f => { %>
+            <li>
+              <span class="rp-pos"><%= f.posicion || '—' %></span>
+              <a href="/repuestos/<%= f.repuesto_id %>"><%= f.nombre %></a>
+              <span></span>
+              <% if (admin) { %><form method="post" action="/repuestos/despieces/<%= d.id %>/filas/<%= f.override_id %>/eliminar"><button class="btn btn-sm" type="submit">Volver a incluir</button></form><% } %>
+            </li>
+          <% }) %>
+        </ul>
+      </section>
+    <% } %>
+
+    <% if (admin) { %>
+      <section class="card">
+        <h2>Agregar pieza del catálogo</h2>
+        <% if (d.base) { %><p class="muted small">Quedará como «Solo aquí»: <%= d.base.nombre %> no la tiene.</p><% } %>
+        <form method="post" action="/repuestos/despieces/<%= d.id %>/filas" class="form">
+          <label>Pieza <select name="repuesto_id" required><option value="">Elige…</option><%- opcionesPieza(null) %></select></label>
+          <div class="grid-3">
+            <label>Posición <input name="posicion" maxlength="10" placeholder="5 o +"></label>
+            <label>Cantidad <input name="cantidad" type="number" min="1" step="1" value="1"></label>
+            <label>Código en este motor <input name="codigo_motor" maxlength="80"></label>
+          </div>
+          <div class="fila"><button class="btn btn-accent" type="submit">Agregar</button> <a class="btn btn-ghost" href="/repuestos/nueva?despiece=<%= d.id %>">¿No está? Crear pieza nueva</a></div>
+        </form>
+      </section>
+    <% } %>
+  </div>
+
+  <aside class="col-lateral">
+    <section class="card" id="modelos">
+      <h2>Modelos que lo usan</h2>
+      <p class="muted small">De tu catálogo de motores (Ajustes → Marcas y modelos). Un modelo usa un solo despiece.</p>
+      <% if (admin) { %>
+        <form method="post" action="/repuestos/despieces/<%= d.id %>/modelos" class="form">
+          <% marcasModelos.forEach(g => { %>
+            <div>
+              <div class="rp-marca-nombre"><%= g.marca %></div>
+              <div class="rp-checks">
+                <% g.modelos.forEach(m => { const otro = m.despiece_id && m.despiece_id !== d.id ? despiecesPorId.get(m.despiece_id) : null; %>
+                  <label class="check"><input type="checkbox" name="modelo_ids" value="<%= m.id %>" <%= m.despiece_id === d.id ? 'checked' : '' %>>
+                    <%= m.nombre %><% if (otro) { %> <span class="muted small">(usa <%= otro.nombre %>)</span><% } %></label>
+                <% }) %>
+              </div>
+            </div>
+          <% }) %>
+          <div><button class="btn btn-sm btn-accent" type="submit">Guardar modelos</button></div>
+        </form>
+      <% } else { %>
+        <p><%= d.modelos.map(m => m.marca + ' ' + m.nombre).join(', ') || 'Ninguno' %></p>
+      <% } %>
+    </section>
+
+    <section class="card">
+      <h2>Foto del despiece</h2>
+      <% if (d.tiene_foto) { %>
+        <a href="/repuestos/despieces/<%= d.id %>/foto" target="_blank"><img class="rp-despiece-img" src="/repuestos/despieces/<%= d.id %>/foto?t=<%= new Date(d.foto_en).getTime() %>" alt="Despiece <%= d.nombre %>"></a>
+      <% } else { %><p class="muted small">Sube la foto del motor abierto con las posiciones numeradas.</p><% } %>
+      <div class="subir-foto-motor" data-url="/repuestos/despieces/<%= d.id %>/foto">
+        <label class="btn btn-sm <%= d.tiene_foto ? '' : 'btn-accent' %> btn-archivo">📷 <%= d.tiene_foto ? 'Cambiar foto' : 'Subir foto' %>
+          <input type="file" accept="image/*" class="input-foto-motor">
+        </label>
+        <div class="estado-subida muted small"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Datos</h2>
+      <% if (admin) { %>
+        <form method="post" action="/repuestos/despieces/<%= d.id %>" class="form">
+          <label>Nombre <input name="nombre" value="<%= d.nombre %>" required maxlength="120"></label>
+          <label>Códigos del motor completo <textarea name="codigos_motor" rows="2" placeholder="Ej.: E01680 (vertical) · E06855 (horizontal)"><%= d.codigos_motor || '' %></textarea></label>
+          <label>Nota <textarea name="nota" rows="2"><%= d.nota || '' %></textarea></label>
+          <div><button class="btn btn-sm btn-accent" type="submit">Guardar</button></div>
+        </form>
+      <% } else { %>
+        <% if (d.codigos_motor) { %><p class="small">Códigos del motor: <span class="mono"><%= d.codigos_motor %></span></p><% } %>
+        <% if (d.nota) { %><p class="small"><%= d.nota %></p><% } %>
+      <% } %>
+    </section>
+
+    <% if (admin) { %>
+      <section class="card">
+        <h2>Herencia</h2>
+        <% if (d.base) { %>
+          <p class="small">Si este motor deja de parecerse a <%= d.base.nombre %>, puedes cortar la herencia: se copian sus piezas actuales y los cambios futuros de la base ya no le llegan.</p>
+          <form method="post" action="/repuestos/despieces/<%= d.id %>/independizar"><button class="btn btn-sm" type="submit">Volver independiente</button></form>
+        <% } else if (bases.length) { %>
+          <p class="small">¿Es casi igual a otro despiece? Conviértelo en su variación: se guardan solo las diferencias y lo que corrijas en el otro llega aquí.</p>
+          <form method="post" action="/repuestos/despieces/<%= d.id %>/variacion" class="fila">
+            <select name="base_id" required aria-label="Despiece base">
+              <option value="">Variación de…</option>
+              <% bases.forEach(b => { %><option value="<%= b.id %>"><%= b.nombre %></option><% }) %>
+            </select>
+            <button class="btn btn-sm" type="submit">Convertir</button>
+          </form>
+        <% } %>
+      </section>
+
+      <section class="card card-peligro">
+        <details>
+          <summary>Eliminar despiece</summary>
+          <p class="small">Las piezas siguen en el catálogo y los modelos quedan sin despiece.</p>
+          <form method="post" action="/repuestos/despieces/<%= d.id %>/eliminar"><button class="btn btn-peligro btn-sm" type="submit">Eliminar despiece</button></form>
+        </details>
+      </section>
+    <% } %>
+  </aside>
+</div>
+<%- include('../partials/foot') %>

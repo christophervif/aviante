@@ -45,33 +45,96 @@ const seguro = (r) => !!r.verificado_en || r.estado === 'coinciden';
 const normalizar = (s) => String(s || '').toLowerCase().replace(/[×*]/g, 'x').replace(/,/g, '.').replace(/\s+/g, '');
 const SQL_NORMALIZAR = (expr) => `regexp_replace(replace(regexp_replace(lower(${expr}), '[×*]', 'x', 'g'), ',', '.'), '\\s+', '', 'g')`;
 
-// Modelos con piezas cargadas, agrupados por marca
-async function modelosConPiezas() {
-  const filas = await db.many(`
-    SELECT mo.id, mo.nombre, ma.nombre AS marca, ma.id AS marca_id,
-           count(DISTINCT u.repuesto_id)::int AS piezas,
-           count(DISTINCT u.repuesto_id) FILTER (WHERE r.verificado_en IS NOT NULL)::int AS verificadas,
-           count(DISTINCT u.repuesto_id) FILTER (WHERE r.verificado_en IS NOT NULL OR r.estado = 'coinciden')::int AS seguras,
-           EXISTS (SELECT 1 FROM repuesto_despieces d WHERE d.modelo_id = mo.id) AS tiene_despiece
-    FROM repuesto_ubicaciones u
-    JOIN repuestos r ON r.id = u.repuesto_id
-    JOIN motor_modelos mo ON mo.id = u.modelo_id
-    JOIN motor_marcas ma ON ma.id = mo.marca_id
-    GROUP BY mo.id, mo.nombre, mo.orden, ma.nombre, ma.id, ma.orden
-    ORDER BY ma.orden, ma.nombre, mo.orden, mo.nombre`);
+/* ---------- Despieces: lista de piezas compartida por varios modelos, con variaciones ---------- */
+
+const SELECT_FILAS = `
+  SELECT p.id, p.despiece_id, p.repuesto_id, p.posicion, p.cantidad, p.nota, p.codigo_motor, p.orden, p.reemplaza_id, p.quitar,
+         r.nombre, r.tipo, r.generico, r.medidas, r.estado, r.verificado_en, r.kuranko_sku, r.exclusivo
+  FROM despiece_piezas p LEFT JOIN repuestos r ON r.id = p.repuesto_id`;
+
+// Carga todos los despieces y sus filas (son pocos) para resolver herencias en memoria
+async function contexto() {
+  const [despieces, filas, modelos] = await Promise.all([
+    db.many(`SELECT id, nombre, base_id, codigos_motor, nota, (foto IS NOT NULL) AS tiene_foto, foto_en, actualizado_en
+             FROM despieces ORDER BY nombre`),
+    db.many(SELECT_FILAS),
+    db.many(`SELECT mo.id, mo.nombre, mo.despiece_id, mo.activo, ma.nombre AS marca, ma.id AS marca_id, ma.orden AS marca_orden, mo.orden
+             FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id
+             ORDER BY ma.orden, ma.nombre, mo.orden, mo.nombre`),
+  ]);
+  const ctx = { despieces: new Map(despieces.map((d) => [d.id, d])), filas, modelos, cache: new Map() };
+  for (const d of despieces) {
+    d.modelos = modelos.filter((m) => m.despiece_id === d.id);
+    d.base = d.base_id ? ctx.despieces.get(d.base_id) || null : null;
+  }
+  return ctx;
+}
+
+const ordenPos = (f) => [f.orden ?? 0, /^\d+$/.test(f.posicion || '') ? parseInt(f.posicion, 10) : 9999];
+function ordenar(lista) {
+  return lista.sort((a, b) => {
+    const x = ordenPos(a);
+    const y = ordenPos(b);
+    return x[0] - y[0] || x[1] - y[1] || String(a.nombre || '').localeCompare(String(b.nombre || ''));
+  });
+}
+
+// Filas efectivas de un despiece. Cada fila: var = propia | heredada | cambiada | agregada; quitada = true si la variación la quita.
+// origen = id de la fila original (a la que apuntan los cambios de las variaciones).
+function efectivas(ctx, id, prof = 0) {
+  if (ctx.cache.has(id)) return ctx.cache.get(id);
+  const d = ctx.despieces.get(id);
+  if (!d) return [];
+  const propias = ctx.filas.filter((f) => f.despiece_id === id);
+  const fila = (f, extra) => ({ ...f, fila_id: f.id, origen: f.id, ...extra });
+  let res;
+  if (!d.base_id || prof > 6) {
+    res = propias.filter((f) => !f.quitar && f.repuesto_id).map((f) => fila(f, { var: 'propia', quitada: false }));
+  } else {
+    res = efectivas(ctx, d.base_id, prof + 1).filter((f) => !f.quitada)
+      .map((f) => ({ ...f, var: 'heredada', heredada_de: f.heredada_de || d.base_id }));
+    for (const o of propias.filter((f) => f.reemplaza_id)) {
+      const i = res.findIndex((f) => f.origen === o.reemplaza_id || f.fila_id === o.reemplaza_id);
+      if (i < 0) continue;
+      res[i] = o.quitar
+        ? { ...res[i], quitada: true, override_id: o.id }
+        : fila(o, { origen: res[i].origen, var: 'cambiada', quitada: false, override_id: o.id, antes: res[i] });
+    }
+    for (const o of propias.filter((f) => !f.reemplaza_id && !f.quitar)) res.push(fila(o, { var: 'agregada', quitada: false }));
+  }
+  ordenar(res);
+  ctx.cache.set(id, res);
+  return res;
+}
+const visibles = (ctx, id) => efectivas(ctx, id).filter((f) => !f.quitada);
+
+// Modelos que tienen despiece, agrupados por marca, con conteos
+function modelosConDespiece(ctx) {
   const marcas = [];
-  for (const f of filas) {
-    let m = marcas.find((x) => x.id === f.marca_id);
-    if (!m) marcas.push(m = { id: f.marca_id, nombre: f.marca, modelos: [] });
-    m.modelos.push(f);
+  for (const m of ctx.modelos.filter((x) => x.despiece_id && x.activo)) {
+    const filas = visibles(ctx, m.despiece_id);
+    let ma = marcas.find((x) => x.id === m.marca_id);
+    if (!ma) marcas.push(ma = { id: m.marca_id, nombre: m.marca, modelos: [] });
+    ma.modelos.push({ ...m, piezas: filas.length, seguras: filas.filter(seguro).length });
   }
   return marcas;
 }
 
-// Todos los modelos activos (para asignar una pieza a otro motor)
+// Dónde aparece una pieza: despieces (efectivos) y los modelos que los usan
+function dondeVa(ctx, repuestoId) {
+  const out = [];
+  for (const d of ctx.despieces.values()) {
+    for (const f of visibles(ctx, d.id).filter((x) => x.repuesto_id === repuestoId)) {
+      out.push({ despiece: d, fila: f, modelos: d.modelos });
+    }
+  }
+  return out;
+}
+
+// Todos los modelos activos (para asignar despieces)
 async function todosLosModelos() {
   return db.many(`
-    SELECT mo.id, mo.nombre, ma.nombre AS marca FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id
+    SELECT mo.id, mo.nombre, mo.despiece_id, ma.nombre AS marca FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id
     WHERE mo.activo AND ma.activo ORDER BY ma.orden, ma.nombre, mo.orden, mo.nombre`);
 }
 
@@ -84,8 +147,15 @@ async function codigosDe(ids) {
   return mapa;
 }
 
+const VARIACION = {
+  propia: null,
+  heredada: { label: 'Heredada', pill: 'pill-gris' },
+  cambiada: { label: 'Cambiada aquí', pill: 'pill-ambar' },
+  agregada: { label: 'Solo aquí', pill: 'pill-azul' },
+};
+
 module.exports = {
   ESTADOS, VERIFICADO, TIPOS, NIVELES, FUENTES,
-  estadoDe, tipoLabel, nivel, seguro, normalizar, SQL_NORMALIZAR,
-  modelosConPiezas, todosLosModelos, codigosDe,
+  estadoDe, tipoLabel, nivel, seguro, normalizar, SQL_NORMALIZAR, VARIACION,
+  contexto, efectivas, visibles, modelosConDespiece, dondeVa, todosLosModelos, codigosDe,
 };

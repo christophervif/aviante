@@ -287,6 +287,59 @@ router.post('/config/motores/modelos/:id', requireAdmin, async (req, res) => {
   res.redirect(`/config/motores#marca-${mo.marca_id}`);
 });
 
+/* ---------- Eliminar un modelo (con aviso si tiene motores con S/N) ---------- */
+
+async function modeloConUso(id) {
+  const mo = await db.one(`SELECT mo.*, ma.nombre AS marca FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id WHERE mo.id = $1`, [id]);
+  if (!mo) return null;
+  mo.motores = await db.many(`
+    SELECT mt.id, mt.serial, c.nombre AS cliente_nombre,
+           (SELECT count(*)::int FROM ordenes o WHERE o.motor_id = mt.id) AS n_ordenes
+    FROM motores mt LEFT JOIN clientes c ON c.id = mt.cliente_id
+    WHERE mt.modelo_id = $1 ORDER BY mt.serial`, [id]);
+  const desp = await db.one(`SELECT to_regclass('despieces') IS NOT NULL AS hay`);
+  mo.despiece = desp.hay && mo.despiece_id ? await db.one('SELECT id, nombre FROM despieces WHERE id = $1', [mo.despiece_id]) : null;
+  return mo;
+}
+
+router.get('/config/motores/modelos/:id/eliminar', requireAdmin, async (req, res) => {
+  const mo = await modeloConUso(idDe(req.params.id) || 0);
+  if (!mo) return res.redirect('/config/motores');
+  const otros = (await M.marcasConModelos(false)).map((ma) => ({ ...ma, modelos: ma.modelos.filter((x) => x.id !== mo.id) }))
+    .filter((ma) => ma.modelos.length);
+  // Primero los de la misma marca
+  otros.sort((a, b) => (b.id === mo.marca_id) - (a.id === mo.marca_id));
+  res.render('motores/eliminar-modelo', { mo, otros });
+});
+
+router.post('/config/motores/modelos/:id/eliminar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const mo = await modeloConUso(id);
+  if (!mo) return res.redirect('/config/motores');
+  const accion = req.body.accion;
+  if (accion === 'ocultar') {
+    await db.query('UPDATE motor_modelos SET activo = FALSE WHERE id = $1', [id]);
+    req.flash('ok', `Modelo ${mo.marca} ${mo.nombre} ocultado. Sus motores lo conservan.`);
+    return res.redirect(`/config/motores#marca-${mo.marca_id}`);
+  }
+  if (mo.motores.length) {
+    const destino = await db.one('SELECT id, marca_id, nombre FROM motor_modelos WHERE id = $1 AND id <> $2', [idDe(req.body.destino_id) || 0, id]);
+    if (accion !== 'mover' || !destino) {
+      req.flash('error', `Este modelo tiene ${mo.motores.length} motor(es) con número de serie. Elige a qué modelo pasarlos antes de eliminarlo.`);
+      return res.redirect(`/config/motores/modelos/${id}/eliminar`);
+    }
+    await db.tx(async (c) => {
+      await c.query('UPDATE motores SET modelo_id = $2, marca_id = $3 WHERE modelo_id = $1', [id, destino.id, destino.marca_id]);
+      await c.query('DELETE FROM motor_modelos WHERE id = $1', [id]);
+    });
+    req.flash('ok', `Modelo ${mo.marca} ${mo.nombre} eliminado. ${mo.motores.length} motor(es) pasaron a ${destino.nombre}, con su historial.`);
+  } else {
+    await db.query('DELETE FROM motor_modelos WHERE id = $1', [id]);
+    req.flash('ok', `Modelo ${mo.marca} ${mo.nombre} eliminado.`);
+  }
+  res.redirect(`/config/motores#marca-${mo.marca_id}`);
+});
+
 /* ---------- Ajustes de recordatorios ---------- */
 
 router.post('/config/recordatorios', requireAdmin, async (req, res) => {
