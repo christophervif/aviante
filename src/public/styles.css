@@ -479,7 +479,7 @@ a.link, .link { color: var(--accent); }
 .fila-modelo { display: grid; gap: .4rem; grid-template-columns: 1fr 1fr; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .fila-modelo-cab { display: none; }
 @media (min-width: 900px) {
-  .fila-modelo { grid-template-columns: 1fr 1.5fr 1.5fr 1.5fr 60px auto; }
+  .fila-modelo { grid-template-columns: 1fr 1.4fr 1.4fr 1.3fr 1.2fr 60px 130px; }
   .fila-modelo-cab { display: grid; border-bottom: 0; padding-bottom: 0; }
 }
 .fila-nuevo { border-bottom: 0; }
@@ -789,3 +789,38 @@ label textarea, label input, label select { font-weight: 400; }
 .rp-ubic li > div { min-width: 0; }
 .rp-ubic li .pill { margin-left: .3rem; }
 a.btn-x { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
+.fila-nuevo { grid-template-columns: 1fr 1fr; }
+@media (min-width: 900px) { .fila-nuevo { grid-template-columns: 1fr 1.4fr 1.4fr 1.3fr auto; } }
+/* Repuestos: familias de despiece y diferencias por variación */
+.rp-familia { display: grid; gap: .2rem; padding: .45rem .55rem; border: 1px solid var(--line); border-radius: 12px; }
+.rp-familia.activa { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; }
+.rp-familia-nombre { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-weight: 800; color: var(--navy-2); min-height: 32px; align-items: center; }
+.rp-familia-nombre:hover { text-decoration: none; color: var(--accent); }
+.rp-familia-modelos { display: block; font-size: .8rem; color: var(--gris); padding: .2rem .45rem; border-radius: 8px; line-height: 1.35; }
+.rp-familia-modelos:hover { text-decoration: none; background: var(--bg); }
+.rp-familia-modelos.sel { background: var(--navy); color: #fff; }
+.rp-variacion { margin-left: .5rem; }
+@media (max-width: 899px) {
+  .rp-motores { display: flex; overflow-x: auto; gap: .6rem; }
+  .rp-familia { flex: 0 0 240px; }
+}
+.rp-para { display: flex; flex-wrap: wrap; gap: .5rem; align-items: stretch; }
+.rp-para-label { align-self: center; }
+.rp-para-op { display: grid; gap: .1rem; padding: .45rem .75rem; border: 1px solid var(--line-2); border-radius: 10px; color: var(--ink); max-width: 360px; min-height: 44px; }
+.rp-para-op span { font-size: .78rem; color: var(--gris); }
+.rp-para-op:hover { text-decoration: none; border-color: var(--accent); }
+.rp-para-op.activo { background: var(--navy); border-color: var(--navy); color: #fff; }
+.rp-para-op.activo span { color: #cfe0ee; }
+.rp-th-sub { font-size: .68rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--gris); margin-top: .1rem; }
+.rp-tabla th.rp-col-para { background: #e8f1f8; color: var(--navy); }
+.rp-tabla td.rp-col-para { background: #f5f9fc; }
+.rp-col-var { min-width: 120px; }
+.rp-igual { color: var(--muted); font-size: .82rem; }
+.rp-dif { display: inline-block; font-size: .82rem; color: #7A4A00; background: var(--ambar-s); border-radius: 8px; padding: .15rem .45rem; line-height: 1.4; }
+.rp-dif-no { color: var(--rojo); background: var(--rojo-s); font-weight: 700; }
+.rp-dif-solo { color: var(--azul); background: var(--azul-s); }
+.rp-no-lleva td:not(.rp-col-var) { opacity: .45; }
+@media (max-width: 699px) {
+  .rp-tabla-familia td.rp-col-para { background: transparent; }
+}

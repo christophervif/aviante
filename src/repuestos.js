@@ -120,6 +120,77 @@ function modelosConDespiece(ctx) {
   return marcas;
 }
 
+// Despiece raíz de una familia (sube por las bases)
+function raizDe(ctx, id) {
+  let d = ctx.despieces.get(id);
+  for (let i = 0; d && d.base_id && i < 8; i++) d = ctx.despieces.get(d.base_id) || d;
+  return d || null;
+}
+
+// Variaciones de un despiece (hijas, nietas…), en orden
+function descendientes(ctx, id) {
+  const out = [];
+  const visitar = (pid, nivel) => {
+    for (const d of [...ctx.despieces.values()].filter((x) => x.base_id === pid).sort((a, b) => a.nombre.localeCompare(b.nombre))) {
+      out.push({ ...d, nivel });
+      if (nivel < 6) visitar(d.id, nivel + 1);
+    }
+  };
+  visitar(id, 1);
+  return out;
+}
+
+// Familias para el menú: un despiece raíz con sus variaciones y los modelos de cada uno
+function familias(ctx) {
+  const out = [];
+  for (const r of [...ctx.despieces.values()].filter((d) => !d.base_id)) {
+    const miembros = [{ ...r, nivel: 0 }].concat(descendientes(ctx, r.id))
+      .map((d) => ({ ...d, modelos: d.modelos.filter((m) => m.activo) }));
+    if (!miembros.some((d) => d.modelos.length)) continue;
+    const filas = visibles(ctx, r.id);
+    const primero = miembros.flatMap((d) => d.modelos)[0];
+    out.push({
+      raiz: r, miembros, piezas: filas.length, seguras: filas.filter(seguro).length,
+      orden: primero ? [primero.marca_orden, primero.marca, primero.orden] : [999, '', 0],
+    });
+  }
+  return out.sort((a, b) => a.orden[0] - b.orden[0] || String(a.orden[1]).localeCompare(String(b.orden[1])) || a.orden[2] - b.orden[2]);
+}
+
+// Tabla comparada de una familia: filas de la raíz + piezas "solo en" alguna variación,
+// y para cada variación qué cambia en cada fila
+function tablaFamilia(ctx, raizId) {
+  const variaciones = descendientes(ctx, raizId);
+  const base = visibles(ctx, raizId);
+  const efs = new Map(variaciones.map((v) => [v.id, efectivas(ctx, v.id)]));
+  const filas = base.map((f) => ({
+    ...f, soloEn: null,
+    celdas: variaciones.map((v) => {
+      const e = efs.get(v.id).find((x) => x.origen === f.origen);
+      if (!e || e.quitada) return { tipo: 'no' };
+      const cambios = [];
+      if (e.repuesto_id !== f.repuesto_id) cambios.push('pieza');
+      if ((e.posicion || '') !== (f.posicion || '')) cambios.push('pos');
+      if (Number(e.cantidad) !== Number(f.cantidad)) cambios.push('cant');
+      if ((e.codigo_motor || '') !== (f.codigo_motor || '')) cambios.push('codigo');
+      return { tipo: cambios.length ? 'cambia' : 'igual', fila: e, cambios };
+    }),
+  }));
+  // Piezas que solo tiene alguna variación
+  for (const v of variaciones) {
+    for (const e of efs.get(v.id).filter((x) => x.var === 'agregada' && !x.quitada)) {
+      filas.push({
+        ...e, soloEn: v,
+        celdas: variaciones.map((w) => {
+          const x = efs.get(w.id).find((y) => y.origen === e.origen && !y.quitada);
+          return x ? { tipo: w.id === v.id ? 'solo' : 'tambien', fila: x } : { tipo: 'vacio' };
+        }),
+      });
+    }
+  }
+  return { variaciones, filas };
+}
+
 // Dónde aparece una pieza: despieces (efectivos) y los modelos que los usan
 function dondeVa(ctx, repuestoId) {
   const out = [];
@@ -158,4 +229,5 @@ module.exports = {
   ESTADOS, VERIFICADO, TIPOS, NIVELES, FUENTES,
   estadoDe, tipoLabel, nivel, seguro, normalizar, SQL_NORMALIZAR, VARIACION,
   contexto, efectivas, visibles, modelosConDespiece, dondeVa, todosLosModelos, codigosDe,
+  raizDe, descendientes, familias, tablaFamilia,
 };

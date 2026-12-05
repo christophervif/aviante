@@ -23,7 +23,7 @@
       return;
     }
     const lineas = elegidos.map((d) => {
-      const partes = [`${cant(d.cantidad)} × ${d.nombre}`];
+      const partes = [`${cant(d.cantidad)} × ${d.nombre}${d.pos && d.pos !== '+' ? ` (pos. ${d.pos})` : ''}`];
       if (d.generico) partes.push(d.generico);
       if (d.medidas) partes.push(`${d.medidas} mm`);
       let l = '- ' + partes.join(' · ');

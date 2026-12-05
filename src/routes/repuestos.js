@@ -48,9 +48,11 @@ router.get('/repuestos', async (req, res) => {
   const q = txt(req.query.q, 80);
   const modeloId = idDe(req.query.modelo);
   const ctx = await R.contexto();
-  const marcas = R.modelosConDespiece(ctx);
+  const familias = R.familias(ctx);
   let modelo = null;
-  let despiece = null;
+  let raiz = null;
+  let para = null;
+  let tabla = null;
   let piezas = [];
 
   if (q) {
@@ -73,23 +75,47 @@ router.get('/repuestos', async (req, res) => {
         return `${mods || x.despiece.nombre}${x.fila.posicion ? ' · pos. ' + x.fila.posicion : ''}`;
       }).join(' | ');
     }
-  } else if (modeloId) {
-    modelo = ctx.modelos.find((m) => m.id === modeloId);
-    if (!modelo) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'Ese modelo de motor no existe.' });
-    despiece = modelo.despiece_id ? ctx.despieces.get(modelo.despiece_id) : null;
-    if (despiece) piezas = R.visibles(ctx, despiece.id);
+  } else {
+    let elegido = null;
+    if (modeloId) {
+      modelo = ctx.modelos.find((m) => m.id === modeloId);
+      if (!modelo) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'Ese modelo de motor no existe.' });
+      if (modelo.despiece_id) elegido = ctx.despieces.get(modelo.despiece_id);
+    } else if (idDe(req.query.despiece)) {
+      elegido = ctx.despieces.get(idDe(req.query.despiece));
+      if (!elegido) return res.status(404).render('error', { titulo: 'No encontrado', mensaje: 'Ese despiece no existe.' });
+    }
+    if (elegido) {
+      raiz = R.raizDe(ctx, elegido.id);
+      tabla = R.tablaFamilia(ctx, raiz.id);
+      const miembros = [raiz].concat(tabla.variaciones);
+      para = miembros.find((d) => d.id === idDe(req.query.para)) || miembros.find((d) => d.id === elegido.id) || raiz;
+      const iPara = tabla.variaciones.findIndex((v) => v.id === para.id);
+      // Para cada fila de la tabla, la fila efectiva del motor elegido (la que va al pedido)
+      for (const f of tabla.filas) {
+        if (iPara < 0) f.paraFila = f.soloEn ? null : f;
+        else {
+          const c = f.celdas[iPara];
+          f.paraFila = ['igual', 'cambia', 'solo', 'tambien'].includes(c.tipo) ? c.fila : null;
+        }
+      }
+      piezas = tabla.filas;
+    }
   }
 
-  const codigos = await R.codigosDe([...new Set(piezas.map((p) => p.repuesto_id))]);
-  const resumen = despiece ? {
-    total: piezas.length,
-    seguras: piezas.filter(R.seguro).length,
-    medir: piezas.filter((p) => !p.verificado_en && ['por_verificar', 'conflicto'].includes(p.estado)).length,
-    sinMedida: piezas.filter((p) => !p.verificado_en && p.estado === 'sin_medida').length,
+  const ids = new Set(piezas.map((p) => p.repuesto_id));
+  if (tabla) tabla.filas.forEach((f) => f.celdas.forEach((c) => c.fila && ids.add(c.fila.repuesto_id)));
+  const codigos = await R.codigosDe([...ids].filter(Boolean));
+  const paraFilas = tabla ? tabla.filas.map((f) => f.paraFila).filter(Boolean) : [];
+  const resumen = tabla ? {
+    total: paraFilas.length,
+    seguras: paraFilas.filter(R.seguro).length,
+    medir: paraFilas.filter((p) => !p.verificado_en && ['por_verificar', 'conflicto'].includes(p.estado)).length,
+    sinMedida: paraFilas.filter((p) => !p.verificado_en && p.estado === 'sin_medida').length,
   } : null;
   res.render('repuestos/lista', {
-    marcas, modelo, despiece, piezas, codigos, resumen, q: q || '', R,
-    despiecesTodos: modelo && !despiece ? [...ctx.despieces.values()] : [],
+    familias, modelo, raiz, para, tabla, piezas, codigos, resumen, q: q || '', R,
+    despiecesTodos: modelo && !raiz ? [...ctx.despieces.values()] : [],
   });
 });
 
