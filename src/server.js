@@ -14,7 +14,7 @@ const h = require('./helpers');
 const crypto = require('crypto');
 const fs = require('fs');
 const VERSION_ESTATICOS = crypto.createHash('sha1')
-  .update(Buffer.concat(['styles.css', 'app.js', 'anotar.js', 'informe.js', 'publico.js', 'icono.svg', 'og-aviante.jpg', 'favicon.ico', 'apple-touch-icon.png', 'manifest.webmanifest']
+  .update(Buffer.concat(['styles.css', 'app.js', 'anotar.js', 'informe.js', 'publico.js', 'repuestos.js', 'icono.svg', 'og-aviante.jpg', 'favicon.ico', 'apple-touch-icon.png', 'manifest.webmanifest']
     .map((f) => fs.readFileSync(path.join(__dirname, 'public', f)))))
   .digest('hex').slice(0, 10);
 
@@ -75,6 +75,7 @@ app.use(require('./routes/inicio'));
 app.use(require('./routes/ordenes'));
 app.use(require('./routes/clientes'));
 app.use(require('./routes/motores'));
+app.use(require('./routes/repuestos'));
 app.use(require('./routes/informe'));
 app.use(require('./routes/fotos'));
 app.use(require('./routes/audios'));
