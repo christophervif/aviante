@@ -127,6 +127,7 @@
                     <div class="muted small"><%= R.tipoLabel(p.tipo) %><% if (c) { %> · <span class="mono"><%= c.codigo %></span><% } %></div>
                     <% if (p.donde) { %><div class="small rp-donde"><%= p.donde %></div><% } %>
                     <% if (p.kuranko_sku) { %><div class="small"><span class="pill pill-kuranko">Kuranko</span> <span class="mono"><%= p.kuranko_sku %></span></div><% } %>
+                    <% if (precios[p.repuesto_id]) { const pm = precios[p.repuesto_id]; %><div class="small rp-precio-min">Desde <b class="mono"><%= R.fmtPrecio(pm.precio_usd, 'USD') %></b> · <%= pm.proveedor %><%= pm.n > 1 ? ' · ' + pm.n + ' precios' : '' %></div><% } %>
                   </td>
                   <td data-label="Genérico"><b><%= p.generico || '—' %></b><% if (p.exclusivo) { %><div><span class="tag rp-exclusivo">Exclusivo</span></div><% } %></td>
                   <td class="mono" data-label="Medidas"><%= p.medidas || '—' %> <span class="rp-mm">mm</span></td>
@@ -171,6 +172,7 @@
                     <div class="muted small"><%= R.tipoLabel(f.tipo) %><% if (f.codigo_motor) { %> · <span class="mono"><%= f.codigo_motor %></span><% } else if (c) { %> · <span class="mono"><%= c.codigo %></span><% } %><% if (!f.soloEn && Number(f.cantidad) !== 1) { %> · van <%= h.cantidad(f.cantidad) %><% } %></div>
                     <% if (f.soloEn) { %><div><span class="pill pill-azul">Solo en <%= corto(f.soloEn) %></span></div><% } %>
                     <% if (f.kuranko_sku) { %><div class="small"><span class="pill pill-kuranko">Kuranko</span> <span class="mono"><%= f.kuranko_sku %></span></div><% } %>
+                    <% if (precios[f.repuesto_id]) { const pm = precios[f.repuesto_id]; %><div class="small rp-precio-min">Desde <b class="mono"><%= R.fmtPrecio(pm.precio_usd, 'USD') %></b> · <%= pm.proveedor %><%= pm.n > 1 ? ' · ' + pm.n + ' precios' : '' %></div><% } %>
                   </td>
                   <td data-label="Genérico"><b><%= f.generico || '—' %></b><% if (f.exclusivo) { %><div><span class="tag rp-exclusivo">Exclusivo</span></div><% } %></td>
                   <td class="mono" data-label="Medidas"><%= f.medidas || '—' %> <span class="rp-mm">mm</span></td>

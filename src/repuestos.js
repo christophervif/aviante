@@ -19,6 +19,9 @@ const TIPOS = [
   { key: 'engranaje', label: 'Engranaje' },
   { key: 'empaque', label: 'Empaque / junta' },
   { key: 'carcasa', label: 'Carcasa / tapa' },
+  { key: 'seguro', label: 'Seguro / circlip' },
+  { key: 'buje', label: 'Buje / casquillo liso' },
+  { key: 'arandela', label: 'Arandela' },
   { key: 'electronica', label: 'Electrónica' },
   { key: 'otro', label: 'Otro' },
 ];
@@ -31,6 +34,35 @@ const NIVELES = [
 ];
 
 const FUENTES = ['Brose (original)', 'Bosch (original)', 'Yamaha (original)', 'eBike Motor Centre', 'Black Bearing', 'SGM', 'ISB Sport', 'WAG', 'BiciFix', 'Axevo', 'Rodabike360', 'Proveedor local'];
+
+// Monedas para los precios de proveedores
+const MONEDAS = [
+  { key: 'USD', label: 'US$ (dólar)' },
+  { key: 'GBP', label: '£ (libra)' },
+  { key: 'EUR', label: '€ (euro)' },
+  { key: 'PEN', label: 'S/ (sol)' },
+  { key: 'CNY', label: '¥ (yuan)' },
+  { key: 'CLP', label: 'CLP (peso chileno)' },
+];
+const fmtPrecio = (n, moneda = 'USD') => {
+  if (n === null || n === undefined || n === '') return '—';
+  if (moneda === 'USD') return `US$ ${Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  try {
+    return new Intl.NumberFormat('es-PE', { style: 'currency', currency: moneda, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n));
+  } catch (e) {
+    return `${moneda} ${Number(n).toFixed(2)}`;
+  }
+};
+// Precio más bajo en USD por pieza (para mostrarlo junto a la pieza)
+async function preciosMinDe(ids) {
+  if (!ids.length) return {};
+  const filas = await db.many(`
+    SELECT DISTINCT ON (repuesto_id) repuesto_id, proveedor, precio_usd,
+           count(*) OVER (PARTITION BY repuesto_id)::int AS n
+      FROM repuesto_precios WHERE repuesto_id = ANY($1) AND precio_usd IS NOT NULL
+     ORDER BY repuesto_id, precio_usd, id`, [ids]);
+  return Object.fromEntries(filas.map((f) => [f.repuesto_id, f]));
+}
 
 const buscar = (lista, k) => lista.find((x) => x.key === k) || null;
 
@@ -228,7 +260,7 @@ const VARIACION = {
 };
 
 module.exports = {
-  ESTADOS, VERIFICADO, TIPOS, NIVELES, FUENTES,
+  ESTADOS, VERIFICADO, TIPOS, NIVELES, FUENTES, MONEDAS, fmtPrecio, preciosMinDe,
   estadoDe, tipoLabel, nivel, seguro, normalizar, SQL_NORMALIZAR, VARIACION,
   contexto, efectivas, visibles, modelosConDespiece, dondeVa, todosLosModelos, codigosDe,
   raizDe, descendientes, familias, tablaFamilia,

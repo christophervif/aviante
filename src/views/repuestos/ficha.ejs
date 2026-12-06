@@ -55,6 +55,71 @@
       </details>
     </section>
 
+    <% if (user.rol === 'admin') { %>
+      <% const formPrecio = (p) => { const dato = (k) => p ? (p[k] ?? '') : ''; %>
+        <form method="post" action="/repuestos/<%= r.id %>/precios<%= p ? '/' + p.id : '' %>" class="form mt rp-form-precio" data-cambios="<%= JSON.stringify(cambios) %>">
+          <div class="grid-2">
+            <label>Proveedor
+              <input name="proveedor" list="rp-proveedores" required maxlength="120" value="<%= dato('proveedor') %>" placeholder="eBike Motor Centre, SGM, proveedor local…">
+            </label>
+            <label>Código del proveedor <input name="codigo" maxlength="80" value="<%= dato('codigo') %>" class="mono"></label>
+          </div>
+          <div class="grid-3">
+            <label>Precio original <input name="precio" required inputmode="decimal" value="<%= p ? Number(p.precio).toFixed(2) : '' %>" class="rp-in-precio"></label>
+            <label>Moneda
+              <select name="moneda" class="rp-in-moneda"><% R.MONEDAS.forEach(m => { %><option value="<%= m.key %>" <%= (p ? p.moneda : 'USD') === m.key ? 'selected' : '' %>><%= m.label %></option><% }) %></select>
+            </label>
+            <label>Precio en US$ <input name="precio_usd" inputmode="decimal" value="<%= p && p.precio_usd !== null ? Number(p.precio_usd).toFixed(2) : '' %>" class="rp-in-usd">
+              <span class="muted small rp-tc"></span>
+            </label>
+          </div>
+          <div class="grid-3">
+            <label>PVP del proveedor <span class="muted small">(opcional, misma moneda)</span> <input name="precio_lista" inputmode="decimal" value="<%= p && p.precio_lista !== null ? Number(p.precio_lista).toFixed(2) : '' %>"></label>
+            <label>Fecha de la lista o cotización <input name="fecha" type="date" value="<%= p && p.fecha ? h.isoDia(p.fecha) : '' %>"></label>
+            <label>Cómo lo llama el proveedor <input name="descripcion" maxlength="300" value="<%= dato('descripcion') %>"></label>
+          </div>
+          <label>Nota <input name="nota" maxlength="500" value="<%= dato('nota') %>"></label>
+          <div><button class="btn btn-sm btn-accent" type="submit"><%= p ? 'Guardar cambios' : 'Agregar proveedor' %></button></div>
+        </form>
+      <% } %>
+      <section class="card" id="precios">
+        <div class="card-h"><h2>Proveedores y precios</h2><span class="muted small">Solo lo ven los administradores</span></div>
+        <% if (!precios.length) { %><p class="muted small">Todavía no hay precios. Agrega cada proveedor con su precio original y su equivalente en dólares.</p><% } else { %>
+          <div class="tabla-wrap">
+            <table class="tabla rp-precios">
+              <thead><tr><th>Proveedor</th><th>Precio original</th><th>US$</th><th>PVP proveedor</th><th>Fecha</th><th><span class="sr">Acciones</span></th></tr></thead>
+              <tbody>
+                <% precios.forEach((p, i) => { %>
+                  <tr class="<%= i === 0 && precios.length > 1 && p.precio_usd !== null ? 'rp-precio-mejor' : '' %>">
+                    <td data-label="Proveedor">
+                      <b><%= p.proveedor %></b><% if (i === 0 && precios.length > 1 && p.precio_usd !== null) { %> <span class="pill pill-verde">Más barato</span><% } %>
+                      <% if (p.codigo) { %><div class="mono small"><%= p.codigo %></div><% } %>
+                      <% if (p.descripcion) { %><div class="muted small"><%= p.descripcion %></div><% } %>
+                      <% if (p.nota) { %><div class="small"><%= p.nota %></div><% } %>
+                    </td>
+                    <td data-label="Precio original" class="mono"><%= R.fmtPrecio(p.precio, p.moneda) %> <span class="muted small"><%= p.moneda %></span></td>
+                    <td data-label="US$" class="mono"><b><%= R.fmtPrecio(p.precio_usd, 'USD') %></b></td>
+                    <td data-label="PVP proveedor" class="mono"><%= p.precio_lista !== null ? R.fmtPrecio(p.precio_lista, p.moneda) : '—' %></td>
+                    <td data-label="Fecha" class="small"><%= p.fecha ? h.dia(p.fecha) : '—' %></td>
+                    <td class="rp-precio-acc">
+                      <details class="manual"><summary>Editar</summary><% formPrecio(p) %>
+                        <form method="post" action="/repuestos/<%= r.id %>/precios/<%= p.id %>/eliminar" class="mt-sm"><button class="btn btn-sm btn-ghost txt-rojo" type="submit">Quitar este precio</button></form>
+                      </details>
+                    </td>
+                  </tr>
+                <% }) %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+        <datalist id="rp-proveedores"><% proveedores.forEach(x => { %><option value="<%= x.proveedor %>"><% }) %></datalist>
+        <details class="manual mt" <%= precios.length ? '' : 'open' %>>
+          <summary>Agregar proveedor</summary>
+          <% formPrecio(null) %>
+        </details>
+      </section>
+    <% } %>
+
     <% if (r.no_confundir || mismas.length) { %>
       <section class="card card-aviso">
         <h2>Cómo no confundirlo</h2>
@@ -219,4 +284,5 @@
     </section>
   </aside>
 </div>
+<script src="/static/repuestos.js?v=<%= v %>"></script>
 <%- include('../partials/foot') %>

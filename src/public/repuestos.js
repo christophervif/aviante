@@ -56,3 +56,35 @@
   });
   armar();
 }());
+
+// Ficha: en el formulario de precios, sugiere el precio en US$ con el último tipo de cambio usado para esa moneda
+(function () {
+  document.querySelectorAll('.rp-form-precio').forEach((f) => {
+    let cambios = {};
+    try { cambios = JSON.parse(f.dataset.cambios || '{}'); } catch (e) { cambios = {}; }
+    const precio = f.querySelector('.rp-in-precio');
+    const moneda = f.querySelector('.rp-in-moneda');
+    const usd = f.querySelector('.rp-in-usd');
+    const nota = f.querySelector('.rp-tc');
+    const num = (v) => parseFloat(String(v || '').replace(/\s/g, '').replace(',', '.'));
+    let tocadoAMano = usd.value !== '';
+    usd.addEventListener('input', () => { tocadoAMano = usd.value !== ''; });
+    function sugerir() {
+      const m = moneda.value;
+      const p = num(precio.value);
+      if (m === 'USD') {
+        usd.value = Number.isFinite(p) ? p.toFixed(2) : '';
+        usd.readOnly = true;
+        nota.textContent = '';
+        return;
+      }
+      usd.readOnly = false;
+      const tc = cambios[m];
+      nota.textContent = tc ? `Cambio usado antes: 1 ${m} = ${tc} US$` : 'Sin cambio previo: escribe el precio en US$';
+      if (!tocadoAMano && tc && Number.isFinite(p)) usd.value = (p * tc).toFixed(2);
+    }
+    precio.addEventListener('input', sugerir);
+    moneda.addEventListener('change', () => { tocadoAMano = false; sugerir(); });
+    sugerir();
+  });
+})();

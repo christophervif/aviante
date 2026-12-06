@@ -824,3 +824,20 @@ a.btn-x { display: inline-flex; align-items: center; justify-content: center; te
 @media (max-width: 699px) {
   .rp-tabla-familia td.rp-col-para { background: transparent; }
 }
+
+/* Repuestos: proveedores y precios */
+.rp-precio-min { color: var(--verde); margin-top: 2px; }
+.rp-precios td { vertical-align: top; }
+.rp-precios .rp-precio-mejor td { background: var(--verde-s); }
+.rp-precio-acc { width: 1%; white-space: nowrap; }
+.rp-precio-acc details[open] { white-space: normal; min-width: 280px; }
+.rp-precios tr:has(details[open]) .rp-precio-acc { width: auto; }
+@media (max-width: 720px) {
+  .rp-precios thead { display: none; }
+  .rp-precios tr { display: block; border-bottom: 1px solid var(--line); padding: .5rem 0; }
+  .rp-precios td { display: flex; justify-content: space-between; gap: .75rem; border: 0; padding: .2rem 0; }
+  .rp-precios td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: .8rem; }
+  .rp-precios td:first-child { display: block; }
+  .rp-precios td:first-child::before { display: none; }
+  .rp-precio-acc { width: auto; }
+}

@@ -63,6 +63,7 @@ router.get('/repuestos', async (req, res) => {
       WHERE ${R.SQL_NORMALIZAR(`concat_ws(' ', r.nombre, r.generico, r.medidas, r.kuranko_sku, r.kuranko_nombre)`)} LIKE $1
          OR EXISTS (SELECT 1 FROM repuesto_codigos c WHERE c.repuesto_id = r.id AND ${R.SQL_NORMALIZAR('c.codigo')} LIKE $1)
          OR EXISTS (SELECT 1 FROM despiece_piezas p WHERE p.repuesto_id = r.id AND ${R.SQL_NORMALIZAR('p.codigo_motor')} LIKE $1)
+         OR EXISTS (SELECT 1 FROM repuesto_precios pr WHERE pr.repuesto_id = r.id AND ${R.SQL_NORMALIZAR('pr.codigo')} LIKE $1)
       ORDER BY r.nombre LIMIT 200`, [nq]);
     // También por motor: piezas de los despieces de los modelos cuyo nombre coincide
     const modelosQ = ctx.modelos.filter((m) => m.despiece_id && R.normalizar(`${m.marca} ${m.nombre}`).includes(R.normalizar(q)));
@@ -109,6 +110,7 @@ router.get('/repuestos', async (req, res) => {
   const ids = new Set(piezas.map((p) => p.repuesto_id));
   if (tabla) tabla.filas.forEach((f) => f.celdas.forEach((c) => c.fila && ids.add(c.fila.repuesto_id)));
   const codigos = await R.codigosDe([...ids].filter(Boolean));
+  const precios = req.session.user.rol === 'admin' ? await R.preciosMinDe([...ids].filter(Boolean)) : {};
   const paraFilas = tabla ? tabla.filas.map((f) => f.paraFila).filter(Boolean) : [];
   const resumen = tabla ? {
     total: paraFilas.length,
@@ -117,7 +119,7 @@ router.get('/repuestos', async (req, res) => {
     sinMedida: paraFilas.filter((p) => !p.verificado_en && p.estado === 'sin_medida').length,
   } : null;
   res.render('repuestos/lista', {
-    familias, modelo, raiz, para, tabla, piezas, codigos, resumen, q: q || '', R,
+    familias, modelo, raiz, para, tabla, piezas, codigos, precios, resumen, q: q || '', R,
     despiecesTodos: modelo && !raiz ? [...ctx.despieces.values()] : [],
   });
 });
@@ -389,6 +391,17 @@ router.get('/repuestos/:id', async (req, res) => {
     db.many(`SELECT * FROM repuesto_equivalencias WHERE repuesto_id = $1
              ORDER BY array_position(ARRAY['original','directo','observacion','no_sirve'], nivel), orden, id`, [r.id]),
   ]);
+  const esAdmin = req.session.user.rol === 'admin';
+  const [precios, proveedores, cambios] = esAdmin ? await Promise.all([
+    db.many('SELECT * FROM repuesto_precios WHERE repuesto_id = $1 ORDER BY precio_usd NULLS LAST, proveedor, id', [r.id]),
+    db.many('SELECT proveedor, count(*)::int AS n FROM repuesto_precios GROUP BY proveedor ORDER BY n DESC, proveedor'),
+    // Último tipo de cambio usado por moneda: sirve para sugerir el precio en USD
+    // (promedio ponderado de los 30 precios más recientes de cada moneda, para no arrastrar redondeos)
+    db.many(`SELECT moneda, round(sum(precio_usd) / NULLIF(sum(precio), 0), 4) AS tc FROM (
+               SELECT moneda, precio, precio_usd, row_number() OVER (PARTITION BY moneda ORDER BY actualizado_en DESC, id DESC) AS n
+                 FROM repuesto_precios WHERE precio_usd IS NOT NULL AND precio > 0 AND moneda <> 'USD') x
+             WHERE n <= 30 GROUP BY moneda`),
+  ]) : [[], [], []];
   const donde = R.dondeVa(ctx, r.id);
   // Otras piezas con la misma medida: ayuda a no confundirlas
   const mismas = r.medidas ? await db.many(`
@@ -400,7 +413,8 @@ router.get('/repuestos/:id', async (req, res) => {
   const modeloVolver = idDe(req.query.modelo);
   const primerModelo = donde.flatMap((x) => x.modelos)[0];
   res.render('repuestos/ficha', {
-    r, codigos, equivalencias, donde, mismas, R,
+    r, codigos, equivalencias, donde, mismas, R, precios, proveedores,
+    cambios: Object.fromEntries(cambios.map((c) => [c.moneda, Number(c.tc)])),
     volver: modeloVolver || (primerModelo && primerModelo.id) || null,
     despieces: [...ctx.despieces.values()],
     stockModo: require('../stock').config().modo,
@@ -453,6 +467,62 @@ router.post('/repuestos/:id/en-despiece', requireAdmin, async (req, res) => {
     req.flash('ok', 'Pieza agregada al despiece.');
   }
   res.redirect(`/repuestos/${id}#donde`);
+});
+
+/* ---------- Proveedores y precios (solo admin) ---------- */
+
+const precioDe = (v) => {
+  const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 && n < 10000000 ? Math.round(n * 100) / 100 : null;
+};
+function datosPrecio(b) {
+  const moneda = R.MONEDAS.some((m) => m.key === b.moneda) ? b.moneda : 'USD';
+  const precio = precioDe(b.precio);
+  let usd = moneda === 'USD' ? precio : precioDe(b.precio_usd);
+  return {
+    proveedor: txt(b.proveedor, 120), codigo: txt(b.codigo, 80), descripcion: txt(b.descripcion, 300),
+    precio, moneda, usd, lista: precioDe(b.precio_lista),
+    fecha: /^\d{4}-\d{2}-\d{2}$/.test(b.fecha || '') ? b.fecha : null, nota: txt(b.nota, 500),
+  };
+}
+
+router.post('/repuestos/:id/precios', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const d = datosPrecio(req.body);
+  if (!d.proveedor || d.precio === null) {
+    req.flash('error', 'Pon el proveedor y el precio.');
+    return res.redirect(`/repuestos/${id}#precios`);
+  }
+  await db.query(`INSERT INTO repuesto_precios (repuesto_id, proveedor, codigo, descripcion, precio, moneda, precio_usd, precio_lista, fecha, nota)
+                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+  [id, d.proveedor, d.codigo, d.descripcion, d.precio, d.moneda, d.usd, d.lista, d.fecha, d.nota]);
+  await tocar(id);
+  req.flash('ok', `Precio de ${d.proveedor} agregado.`);
+  res.redirect(`/repuestos/${id}#precios`);
+});
+
+router.post('/repuestos/:id/precios/:pid', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const d = datosPrecio(req.body);
+  if (!d.proveedor || d.precio === null) {
+    req.flash('error', 'Pon el proveedor y el precio.');
+    return res.redirect(`/repuestos/${id}#precios`);
+  }
+  await db.query(`UPDATE repuesto_precios SET proveedor = $3, codigo = $4, descripcion = $5, precio = $6, moneda = $7, precio_usd = $8,
+                    precio_lista = $9, fecha = $10, nota = $11, actualizado_en = now()
+                  WHERE id = $2 AND repuesto_id = $1`,
+  [id, idDe(req.params.pid) || 0, d.proveedor, d.codigo, d.descripcion, d.precio, d.moneda, d.usd, d.lista, d.fecha, d.nota]);
+  await tocar(id);
+  req.flash('ok', 'Precio actualizado.');
+  res.redirect(`/repuestos/${id}#precios`);
+});
+
+router.post('/repuestos/:id/precios/:pid/eliminar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  await db.query('DELETE FROM repuesto_precios WHERE id = $2 AND repuesto_id = $1', [id, idDe(req.params.pid) || 0]);
+  await tocar(id);
+  req.flash('ok', 'Precio quitado.');
+  res.redirect(`/repuestos/${id}#precios`);
 });
 
 /* ---------- Códigos ---------- */
