@@ -3,7 +3,6 @@
    const nombresModelos = (d) => d.modelos.filter(m => m.activo !== false).map(m => m.marca + ' ' + m.nombre).join(', ');
    const miembros = raiz ? [raiz].concat(tabla.variaciones) : [];
    const iPara = tabla ? tabla.variaciones.findIndex(v => v.id === para.id) : -1;
-   const fotoDe = para && para.tiene_foto ? para : (raiz && raiz.tiene_foto ? raiz : null);
    // Nombre corto de una variación: sin las palabras que comparte con la base (ej. "Brose Drive S Mag" -> "S Mag")
    const corto = (d) => {
      if (!raiz || !d) return d ? d.nombre : '';
@@ -89,7 +88,53 @@
         <div class="card-h"><h2>Foto del despiece<%= miembros.length > 1 ? ' · ' + para.nombre : '' %></h2><% if (fotoDe) { %><span class="muted small">Actualizada <%= h.fecha(fotoDe.foto_en) %></span><% } %></div>
         <% if (fotoDe) { %>
           <% if (fotoDe.id !== para.id) { %><p class="flash flash-aviso small">Es la foto de <%= fotoDe.nombre %>: las posiciones de <%= para.nombre %> pueden ser distintas.</p><% } %>
-          <a href="/repuestos/despieces/<%= fotoDe.id %>/foto" target="_blank"><img class="rp-despiece-img" src="/repuestos/despieces/<%= fotoDe.id %>/foto?t=<%= new Date(fotoDe.foto_en).getTime() %>" alt="Despiece <%= fotoDe.nombre %> con las posiciones numeradas"></a>
+          <% const esAdmin = user.rol === 'admin'; const urlAqui = '/repuestos?despiece=' + raiz.id + '&para=' + para.id; %>
+          <div class="rp-foto-centro">
+            <div class="rp-foto-marcas" id="foto" data-despiece="<%= fotoDe.id %>">
+              <img class="rp-despiece-img" src="/repuestos/despieces/<%= fotoDe.id %>/foto?t=<%= new Date(fotoDe.foto_en).getTime() %>" alt="Despiece <%= fotoDe.nombre %> con las posiciones numeradas" draggable="false">
+              <% marcas.forEach(m => { %>
+                <a class="rp-marca <%= m.mostrar_numero ? '' : 'rp-marca-zona' %>" href="#fila-<%= m.fila_id %>" data-id="<%= m.id %>" data-fila="<%= m.fila_id %>"
+                   style="left: <%= (m.x * 100).toFixed(3) %>%; top: <%= (m.y * 100).toFixed(3) %>%" title="<%= m.posicion ? m.posicion + ' · ' : '' %><%= m.nombre || '' %>"><%= m.mostrar_numero ? (m.posicion || '?') : '' %></a>
+              <% }) %>
+            </div>
+          </div>
+          <div class="rp-foto-acciones">
+            <a class="small" href="/repuestos/despieces/<%= fotoDe.id %>/foto" target="_blank">Ver la foto en grande</a>
+            <% if (marcas.length) { %><span class="muted small">Toca un número de la foto para ir a la pieza.</span><% } %>
+            <% if (esAdmin) { %><button type="button" class="btn btn-sm rp-marcar-btn" aria-pressed="false">📍 Marcar posiciones</button><% } %>
+          </div>
+          <% if (esAdmin) { %>
+            <div class="rp-marcar-panel" hidden>
+              <p class="small muted">Toca el punto de la foto donde está la pieza. Si la foto ya trae el número impreso, desmarca «Dibujar el número»: queda una zona invisible para hacer clic. Las marcas se pueden arrastrar para moverlas.</p>
+              <form method="post" action="/repuestos/despieces/<%= fotoDe.id %>/marcas" class="form rp-marca-form" hidden>
+                <input type="hidden" name="x"><input type="hidden" name="y"><input type="hidden" name="volver" value="<%= urlAqui %>">
+                <div class="grid-2">
+                  <label>Pieza
+                    <select name="fila_id" required>
+                      <option value="">Elige la pieza…</option>
+                      <% filasFoto.forEach(f => { const ya = marcas.some(m => m.fila_id === f.id); %>
+                        <option value="<%= f.id %>" data-pos="<%= f.posicion || '' %>"><%= f.posicion ? f.posicion + ' · ' : '' %><%= f.nombre %><%= ya ? ' (ya marcada)' : '' %></option>
+                      <% }) %>
+                    </select>
+                  </label>
+                  <label>Número de posición <input name="posicion" maxlength="10" inputmode="numeric" placeholder="Ej. 5"></label>
+                </div>
+                <label class="check"><input type="checkbox" name="mostrar" value="1" checked> Dibujar el número sobre la foto (la foto no lo trae)</label>
+                <div class="rp-marca-botones"><button class="btn btn-sm btn-accent" type="submit">Guardar marca</button> <button class="btn btn-sm btn-ghost rp-marca-cancelar" type="button">Cancelar</button></div>
+              </form>
+              <% if (marcas.length) { %>
+                <details class="manual mt-sm"><summary>Quitar marcas (<%= marcas.length %>)</summary>
+                  <ul class="rp-marcas-lista">
+                    <% marcas.forEach(m => { %>
+                      <li><span class="rp-pos rp-pos-sm"><%= m.posicion || '?' %></span> <%= m.nombre %><%= m.mostrar_numero ? '' : ' · zona invisible' %>
+                        <form method="post" action="/repuestos/despieces/<%= fotoDe.id %>/marcas/<%= m.id %>/eliminar"><input type="hidden" name="volver" value="<%= urlAqui %>"><button class="btn-x" type="submit" aria-label="Quitar marca">×</button></form>
+                      </li>
+                    <% }) %>
+                  </ul>
+                </details>
+              <% } %>
+            </div>
+          <% } %>
         <% } else { %>
           <p class="muted">Sube una foto propia del motor abierto con cada posición numerada. Los números deben coincidir con la columna de posición.</p>
         <% } %>
@@ -157,7 +202,7 @@
             <tbody>
               <% tabla.filas.forEach(f => { const e = R.estadoDe(f); const c = codigoPrincipal(f.repuesto_id); const pf = f.paraFila;
                    const todos = pf ? (pf.codigo_motor ? [pf.codigo_motor + ' (en este motor)'] : []).concat((codigos[pf.repuesto_id] || []).map(x => x.codigo + ' (' + x.fuente + ')')).join(', ') : ''; %>
-                <tr class="<%= pf ? '' : 'rp-no-lleva' %> <%= f.soloEn ? 'rp-fila-solo' : '' %>">
+                <tr id="fila-<%= f.origen %>" class="<%= pf ? '' : 'rp-no-lleva' %> <%= f.soloEn ? 'rp-fila-solo' : '' %>">
                   <td class="rp-col-pedir">
                     <% if (pf) { %>
                       <input type="checkbox" class="rp-pedir" aria-label="Agregar <%= pf.nombre %> al pedido"

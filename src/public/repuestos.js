@@ -113,3 +113,106 @@
     setTimeout(() => { copiar.textContent = 'Copiar'; }, 1800);
   });
 })();
+
+// Foto del despiece: marcas que llevan a cada pieza; el admin las agrega tocando la foto y las mueve arrastrando
+(function () {
+  const caja = document.querySelector('.rp-foto-marcas');
+  if (!caja) return;
+  const img = caja.querySelector('img');
+  const boton = document.querySelector('.rp-marcar-btn');
+  const panel = document.querySelector('.rp-marcar-panel');
+  const form = panel && panel.querySelector('.rp-marca-form');
+  const despiece = caja.dataset.despiece;
+  let nueva = null;
+  let editando = false;
+
+  function modo(on) {
+    editando = on;
+    caja.classList.toggle('editando', on);
+    if (boton) { boton.setAttribute('aria-pressed', on ? 'true' : 'false'); boton.textContent = on ? '✓ Terminar de marcar' : '📍 Marcar posiciones'; }
+    if (panel) panel.hidden = !on;
+    if (!on) cancelar();
+  }
+  function cancelar() {
+    if (nueva) { nueva.remove(); nueva = null; }
+    if (form) form.hidden = true;
+  }
+  const punto = (ev) => {
+    const r = img.getBoundingClientRect();
+    return { x: Math.min(Math.max((ev.clientX - r.left) / r.width, 0), 1), y: Math.min(Math.max((ev.clientY - r.top) / r.height, 0), 1) };
+  };
+
+  if (boton) boton.addEventListener('click', () => modo(!editando));
+  if (form) {
+    form.querySelector('.rp-marca-cancelar').addEventListener('click', cancelar);
+    const sel = form.querySelector('select[name=fila_id]');
+    const pos = form.querySelector('input[name=posicion]');
+    sel.addEventListener('change', () => {
+      const o = sel.selectedOptions[0];
+      pos.value = (o && o.dataset.pos) || '';
+      if (nueva) nueva.textContent = pos.value || '?';
+    });
+    pos.addEventListener('input', () => { if (nueva) nueva.textContent = pos.value || '?'; });
+  }
+
+  img.addEventListener('click', (ev) => {
+    if (!editando || !form) return;
+    const p = punto(ev);
+    if (!nueva) { nueva = document.createElement('span'); nueva.className = 'rp-marca rp-marca-nueva'; caja.appendChild(nueva); }
+    nueva.style.left = (p.x * 100) + '%';
+    nueva.style.top = (p.y * 100) + '%';
+    nueva.textContent = form.querySelector('input[name=posicion]').value || '?';
+    form.x.value = p.x.toFixed(5);
+    form.y.value = p.y.toFixed(5);
+    form.hidden = false;
+    form.querySelector('select[name=fila_id]').focus({ preventScroll: true });
+  });
+
+  // Arrastrar marcas existentes (solo en modo marcar)
+  caja.querySelectorAll('.rp-marca[data-id]').forEach((m) => {
+    let arrastrando = false;
+    let movida = false;
+    m.addEventListener('pointerdown', (ev) => {
+      if (!editando) return;
+      ev.preventDefault();
+      arrastrando = true; movida = false;
+      m.setPointerCapture(ev.pointerId);
+    });
+    m.addEventListener('pointermove', (ev) => {
+      if (!arrastrando) return;
+      const p = punto(ev);
+      m.style.left = (p.x * 100) + '%';
+      m.style.top = (p.y * 100) + '%';
+      movida = true;
+    });
+    m.addEventListener('pointerup', async (ev) => {
+      if (!arrastrando) return;
+      arrastrando = false;
+      if (!movida) return;
+      const p = punto(ev);
+      try {
+        const r = await fetch(`/repuestos/despieces/${despiece}/marcas/${m.dataset.id}/mover`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ x: p.x, y: p.y }),
+        });
+        if (!r.ok) throw new Error();
+      } catch (e) { alert('No se pudo guardar la nueva posición de la marca.'); }
+    });
+    m.addEventListener('click', (ev) => { if (editando) ev.preventDefault(); });
+  });
+
+  // Desde la tabla: tocar el número de posición lleva a su marca en la foto
+  const porFila = new Map(Array.from(caja.querySelectorAll('.rp-marca[data-fila]')).map((m) => [m.dataset.fila, m]));
+  document.querySelectorAll('.rp-tabla tr[id^="fila-"]').forEach((tr) => {
+    const m = porFila.get(tr.id.slice(5));
+    const b = tr.querySelector('.rp-pos');
+    if (!m || !b) return;
+    b.dataset.marca = '1';
+    b.title = 'Ver en la foto';
+    b.addEventListener('click', () => {
+      caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      m.classList.remove('pulso'); void m.offsetWidth; m.classList.add('pulso');
+    });
+  });
+
+  if (/[?&]marcar=1/.test(location.search)) modo(true);
+})();

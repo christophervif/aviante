@@ -118,7 +118,15 @@ router.get('/repuestos', async (req, res) => {
     medir: paraFilas.filter((p) => !p.verificado_en && ['por_verificar', 'conflicto'].includes(p.estado)).length,
     sinMedida: paraFilas.filter((p) => !p.verificado_en && p.estado === 'sin_medida').length,
   } : null;
+  // Foto del despiece y sus marcas (puntos que llevan a cada pieza)
+  const fotoDe = para && para.tiene_foto ? para : (raiz && raiz.tiene_foto ? raiz : null);
+  const marcas = fotoDe ? await db.many(`
+    SELECT m.id, m.fila_id, m.x, m.y, m.mostrar_numero, p.posicion, r.nombre
+      FROM despiece_marcas m JOIN despiece_piezas p ON p.id = m.fila_id LEFT JOIN repuestos r ON r.id = p.repuesto_id
+     WHERE m.despiece_id = $1 ORDER BY m.id`, [fotoDe.id]) : [];
+  const filasFoto = fotoDe ? R.visibles(ctx, fotoDe.id).map((f) => ({ id: f.origen, posicion: f.posicion, nombre: f.nombre })) : [];
   res.render('repuestos/lista', {
+    fotoDe, marcas, filasFoto,
     familias, modelo, raiz, para, tabla, piezas, codigos, precios, resumen, q: q || '', R,
     despiecesTodos: modelo && !raiz ? [...ctx.despieces.values()] : [],
   });
@@ -359,6 +367,54 @@ router.post('/repuestos/despieces/:id/eliminar', requireAdmin, async (req, res) 
   await db.query('DELETE FROM despieces WHERE id = $1', [id]);
   req.flash('ok', 'Despiece eliminado. Las piezas siguen en el catálogo.');
   res.redirect('/repuestos/despieces');
+});
+
+/* ---------- Marcas sobre la foto del despiece ---------- */
+
+const fraccion = (v) => {
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), 1) : null;
+};
+const volverA = (v, id) => (/^\/repuestos\?[\w=&%-]*$/.test(v || '') ? v : `/repuestos?despiece=${id}`);
+
+router.post('/repuestos/despieces/:id/marcas', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const b = req.body;
+  const filaId = idDe(b.fila_id);
+  const x = fraccion(b.x);
+  const y = fraccion(b.y);
+  const volver = volverA(b.volver, id);
+  if (!filaId || x === null || y === null) {
+    req.flash('error', 'Elige la pieza y toca el punto de la foto.');
+    return res.redirect(`${volver}#foto`);
+  }
+  await db.tx(async (c) => {
+    await c.query('INSERT INTO despiece_marcas (despiece_id, fila_id, x, y, mostrar_numero) VALUES ($1,$2,$3,$4,$5)',
+      [id, filaId, x, y, b.mostrar === '1']);
+    const pos = txt(b.posicion, 10);
+    if (pos) await c.query('UPDATE despiece_piezas SET posicion = $2, orden = $3 WHERE id = $1', [filaId, pos, ordenDe(pos)]);
+  });
+  await tocarDespiece(id);
+  req.flash('ok', 'Marca agregada. Toca la foto para marcar otra.');
+  res.redirect(`${volver}${volver.includes('marcar=1') ? '' : (volver.includes('?') ? '&' : '?') + 'marcar=1'}#foto`);
+});
+
+// Mover una marca arrastrándola (responde JSON)
+router.post('/repuestos/despieces/:id/marcas/:mid/mover', requireAdmin, express.json(), async (req, res) => {
+  const x = fraccion(req.body.x);
+  const y = fraccion(req.body.y);
+  if (x === null || y === null) return res.status(400).json({ error: 'Posición inválida' });
+  const r = await db.query('UPDATE despiece_marcas SET x = $3, y = $4 WHERE id = $2 AND despiece_id = $1',
+    [idDe(req.params.id) || 0, idDe(req.params.mid) || 0, x, y]);
+  res.json({ ok: r.rowCount === 1 });
+});
+
+router.post('/repuestos/despieces/:id/marcas/:mid/eliminar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  await db.query('DELETE FROM despiece_marcas WHERE id = $2 AND despiece_id = $1', [id, idDe(req.params.mid) || 0]);
+  const volver = volverA(req.body.volver, id);
+  req.flash('ok', 'Marca quitada.');
+  res.redirect(`${volver}${volver.includes('marcar=1') ? '' : (volver.includes('?') ? '&' : '?') + 'marcar=1'}#foto`);
 });
 
 /* ---------- Foto del despiece ---------- */

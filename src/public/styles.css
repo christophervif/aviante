@@ -736,7 +736,7 @@ label textarea, label input, label select { font-weight: 400; }
 .rp-stat-azul { background: var(--azul-s); color: var(--azul); }
 .rp-stat-ambar { background: var(--ambar-s); color: var(--ambar); }
 .rp-stat-gris { background: var(--gris-s); color: var(--gris); }
-.rp-despiece-img { width: 100%; max-height: 520px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 10px; display: block; margin-bottom: .6rem; }
+.rp-despiece-img { max-width: 100%; max-height: 620px; width: auto; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; display: block; user-select: none; -webkit-user-select: none; }
 .rp-tabla td { vertical-align: middle; }
 .rp-col-pedir { width: 36px; text-align: center !important; }
 .rp-col-pedir input { width: 20px; height: 20px; accent-color: var(--accent); }
@@ -862,3 +862,29 @@ a.btn-x { display: inline-flex; align-items: center; justify-content: center; te
   .pm-tabla td[data-label]::before { content: attr(data-label) ':'; color: var(--muted); font-size: .8rem; min-width: 5.5rem; }
   .pm-cargar { margin-left: 0; }
 }
+
+/* Marcas sobre la foto del despiece */
+.rp-foto-centro { text-align: center; margin-bottom: .6rem; }
+.rp-foto-marcas { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }
+.rp-marca { position: absolute; transform: translate(-50%, -50%); min-width: 26px; height: 26px; padding: 0 .3rem; border-radius: 999px;
+  background: var(--accent); color: #fff; font-weight: 800; font-size: .8rem; display: inline-flex; align-items: center; justify-content: center;
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); text-decoration: none; touch-action: none; z-index: 2; }
+.rp-marca:hover, .rp-marca:focus-visible { background: var(--navy-2); color: #fff; outline: none; }
+.rp-marca-zona { background: transparent; border: 2px solid transparent; box-shadow: none; min-width: 34px; height: 34px; }
+.rp-marca-zona:hover, .rp-marca-zona:focus-visible { background: rgba(0,168,120,.18); border-color: var(--accent); }
+.rp-foto-marcas.editando img { cursor: crosshair; }
+.rp-foto-marcas.editando .rp-marca { cursor: grab; }
+.rp-foto-marcas.editando .rp-marca-zona { border: 2px dashed var(--accent); background: rgba(0,168,120,.12); }
+.rp-marca-nueva { background: var(--ambar); pointer-events: none; }
+.rp-marca.pulso { animation: rp-pulso 1.2s ease-out 2; }
+@keyframes rp-pulso { 0% { box-shadow: 0 0 0 0 rgba(0,168,120,.7); } 100% { box-shadow: 0 0 0 18px rgba(0,168,120,0); } }
+.rp-foto-acciones { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-bottom: .6rem; }
+.rp-foto-acciones .rp-marcar-btn { margin-left: auto; }
+.rp-marcar-btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.rp-marcar-panel { border: 1px dashed var(--line-2); border-radius: 10px; padding: .75rem; margin-bottom: .75rem; background: var(--bg); }
+.rp-marcas-lista { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .3rem; }
+.rp-marcas-lista li { display: flex; align-items: center; gap: .4rem; }
+.rp-marcas-lista form { margin-left: auto; }
+.rp-tabla tr[id] { scroll-margin-top: 90px; }
+.rp-tabla tr:target td { background: #FFF3C4; transition: background .3s; }
+.rp-tabla .rp-pos[data-marca] { cursor: pointer; }
