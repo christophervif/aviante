@@ -841,3 +841,24 @@ a.btn-x { display: inline-flex; align-items: center; justify-content: center; te
   .rp-precios td:first-child::before { display: none; }
   .rp-precio-acc { width: auto; }
 }
+
+/* Orden: piezas del motor */
+.txt-ambar { color: var(--ambar); }
+.pm-resumen { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+.pm-cargar { margin-left: auto; }
+.pm-rapido { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-bottom: .5rem; }
+.pm-tabla td { vertical-align: top; }
+.pm-tabla tr.pm-elegida td { background: var(--accent-soft); }
+.pm-cant { width: 4.2rem; }
+.rp-pos-sm { transform: scale(.8); display: inline-flex; }
+.pm-compra textarea { width: 100%; white-space: pre; }
+.pm-compra h3 { margin: 0; font-size: 1rem; }
+@media (max-width: 720px) {
+  .pm-tabla thead { display: none; }
+  .pm-tabla tr { display: grid; grid-template-columns: 2rem 1fr; gap: .2rem .5rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+  .pm-tabla td { border: 0; padding: 0; }
+  .pm-tabla td[data-label] { grid-column: 2; display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: baseline; }
+  .pm-tabla td[data-label] > div { flex-basis: 100%; padding-left: 6rem; }
+  .pm-tabla td[data-label]::before { content: attr(data-label) ':'; color: var(--muted); font-size: .8rem; min-width: 5.5rem; }
+  .pm-cargar { margin-left: 0; }
+}

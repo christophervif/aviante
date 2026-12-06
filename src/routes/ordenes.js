@@ -3,6 +3,7 @@ const express = require('express');
 const db = require('../db');
 const h = require('../helpers');
 const Ordenes = require('../ordenes');
+const PiezasOrden = require('../piezas-orden');
 const stock = require('../stock');
 const config = require('../config');
 const M = require('../motores');
@@ -235,7 +236,9 @@ router.get('/ordenes/:id', async (req, res) => {
     WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [o.cliente_id]);
   const ultInf = await db.one('SELECT firma FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
   const informeDesactualizado = !!(ultInf && ultInf.firma && ultInf.firma !== require('../informe').firma(o));
-  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente, informeDesactualizado });
+  const piezasMotor = await PiezasOrden.analizar(o).catch((e) => ({ estado: 'error', mensaje: e.message }));
+  const listaCompra = piezasMotor.estado === 'ok' ? PiezasOrden.listaCompra(piezasMotor, req.session.user.rol === 'admin') : '';
+  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente, informeDesactualizado, piezasMotor, listaCompra, Rep: require('../repuestos') });
 });
 
 router.post('/ordenes/:id/estado', async (req, res) => {
@@ -426,6 +429,56 @@ router.post('/ordenes/:id/servicios/:sid/eliminar', async (req, res) => {
 });
 
 /* ---------- Repuestos (desde el stock del sistema de ventas) ---------- */
+
+/* ---------- Piezas del motor (despiece del modelo + stock de Kuranko por código EMC) ---------- */
+
+router.post('/ordenes/:id/piezas-motor', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const elegidas = [];
+  for (const [k, v] of Object.entries(req.body)) {
+    const m = /^pieza_(\d+)$/.exec(k);
+    if (m && v) elegidas.push([parseInt(m[1], 10), Math.max(num(req.body[`cant_${m[1]}`], 1), 0.01)]);
+  }
+  await db.tx(async (c) => {
+    await c.query('DELETE FROM orden_piezas_motor WHERE orden_id = $1', [o.id]);
+    for (const [rid, cant] of elegidas) {
+      await c.query(`INSERT INTO orden_piezas_motor (orden_id, repuesto_id, cantidad, creado_por)
+                     SELECT $1, id, $3, $4 FROM repuestos WHERE id = $2`, [o.id, rid, cant, req.session.user.id]);
+    }
+  });
+  await Ordenes.tocar(o.id);
+  req.flash('ok', elegidas.length ? `${elegidas.length} pieza${elegidas.length === 1 ? '' : 's'} del motor guardada${elegidas.length === 1 ? '' : 's'}.` : 'Se quitaron las piezas del motor.');
+  res.redirect(`/ordenes/${o.id}#piezas-motor`);
+});
+
+// Pasa a "Repuestos" de la orden las piezas elegidas que hay en stock (con el SKU y precio de Kuranko)
+router.post('/ordenes/:id/piezas-motor/cargar', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const a = await PiezasOrden.analizar(o);
+  let n = 0;
+  if (a.estado === 'ok') {
+    for (const p of a.piezas.filter((x) => x.situacion === 'en_stock' && x.cargada < x.cantidad)) {
+      const cant = p.cantidad - p.cargada;
+      const prod = p.productos.find((x) => (x.stock || 0) >= cant) || p.productos[0];
+      if (!prod) continue;
+      const existente = await db.one('SELECT id FROM orden_repuestos WHERE orden_id = $1 AND sku = $2 AND orden_servicio_id IS NULL', [o.id, prod.sku]);
+      if (existente) await db.query('UPDATE orden_repuestos SET cantidad = cantidad + $2 WHERE id = $1', [existente.id, cant]);
+      else {
+        await db.query(`INSERT INTO orden_repuestos (orden_id, sku, nombre, cantidad, precio_unit, origen, creado_por)
+                        VALUES ($1,$2,$3,$4,$5,'stock',$6)`, [o.id, prod.sku, prod.nombre, cant, prod.precio || 0, req.session.user.id]);
+      }
+      n++;
+    }
+  }
+  if (n) {
+    await Ordenes.tocar(o.id);
+    await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
+    req.flash('ok', `${n} pieza${n === 1 ? '' : 's'} cargada${n === 1 ? '' : 's'} en Repuestos con el SKU y precio de Kuranko.`);
+  } else req.flash('aviso', 'No había piezas en stock por cargar.');
+  res.redirect(`/ordenes/${o.id}#repuestos`);
+});
 
 router.post('/ordenes/:id/repuestos', async (req, res) => {
   const o = await cargar(req, res);

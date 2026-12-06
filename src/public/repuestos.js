@@ -88,3 +88,28 @@
     sugerir();
   });
 })();
+
+// Orden: marcar piezas del motor rápido y copiar la lista de compra
+(function () {
+  const form = document.querySelector('.pm-form');
+  if (!form) return;
+  const checks = Array.from(form.querySelectorAll('input[type=checkbox][name^="pieza_"]'));
+  const pintar = () => checks.forEach((c) => c.closest('tr').classList.toggle('pm-elegida', c.checked));
+  form.querySelectorAll('[data-pm-marcar]').forEach((b) => b.addEventListener('click', () => {
+    const modo = b.dataset.pmMarcar;
+    checks.forEach((c) => {
+      if (modo === 'todo') c.checked = true;
+      else if (modo === 'nada') c.checked = false;
+      else if (['bolas', 'agujas', 'rueda_libre'].includes(c.dataset.tipo)) c.checked = true;
+    });
+    pintar();
+  }));
+  checks.forEach((c) => c.addEventListener('change', pintar));
+  const copiar = document.querySelector('.pm-copiar');
+  const texto = document.querySelector('.pm-compra-texto');
+  if (copiar && texto) copiar.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(texto.value); } catch (e) { texto.select(); document.execCommand('copy'); }
+    copiar.textContent = 'Copiado ✓';
+    setTimeout(() => { copiar.textContent = 'Copiar'; }, 1800);
+  });
+})();

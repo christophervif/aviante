@@ -389,6 +389,42 @@ async function porSku(sku) {
   return rows[0] ? normalizar(rows[0]) : null;
 }
 
+// Productos cuyo SKU contiene alguno de los códigos (p. ej. PLB20121 de eBike Motor Centre).
+// Se compara sin espacios ni guiones y sin importar mayúsculas. Devuelve [{ sku, nombre, stock, precio }].
+const codigoNorm = (v) => String(v || '').toUpperCase().replace(/[\s\-_.]/g, '');
+async function porCodigos(codigos) {
+  const lista = [...new Set((codigos || []).map(codigoNorm).filter((x) => x.length >= 4))].slice(0, 150);
+  if (!lista.length) return [];
+  const c = config();
+  let rows = [];
+  if (c.modo === 'kuranko') {
+    const skuN = "REPLACE(REPLACE(REPLACE(REPLACE(UPPER(pv.sku), ' ', ''), '-', ''), '_', ''), '.', '')";
+    rows = await leerMysql(c, `
+      SELECT pv.sku,
+             COALESCE(NULLIF(TRIM(pv.name), ''), p.name) AS nombre,
+             COALESCE(NULLIF(pv.sale_price, 0), pv.regular_price) AS precio,
+             (SELECT COALESCE(SUM(ls.quantity - ls.reserved_quantity), 0)
+                FROM location_stocks ls JOIN locations l ON l.id = ls.location_id
+               WHERE ls.product_variation_id = pv.id AND ${K_PROPIAS}) AS stock,
+             (SELECT GROUP_CONCAT(CONCAT(l.name, ': ', ls.quantity) ORDER BY l.id SEPARATOR ' · ')
+                FROM location_stocks ls JOIN locations l ON l.id = ls.location_id
+               WHERE ls.product_variation_id = pv.id AND ls.quantity > 0 AND l.is_active = 1) AS ubicaciones
+        FROM product_variations pv JOIN products p ON p.id = pv.product_id
+       WHERE pv.deleted_at IS NULL AND p.deleted_at IS NULL AND pv.status = 'active'
+         AND pv.product_type IN ('simple', 'variation')
+         AND (${lista.map(() => `${skuN} LIKE ?`).join(' OR ')})
+       LIMIT 500`, lista.map((x) => `%${x}%`));
+  } else {
+    const vistos = new Set();
+    for (const cod of lista) {
+      for (const p of await buscarCon(c, cod)) {
+        if (!vistos.has(p.sku) && codigoNorm(p.sku).includes(cod)) { vistos.add(p.sku); rows.push(p); }
+      }
+    }
+  }
+  return rows.map(normalizar).filter((p) => lista.some((cod) => codigoNorm(p.sku).includes(cod)));
+}
+
 // Para la pantalla de configuración: dice qué modo está activo y si responde
 async function diagnostico() {
   const c = config();
@@ -415,4 +451,4 @@ async function diagnostico() {
   return info;
 }
 
-module.exports = { buscar, porSku, buscarClientes, listarClientes, clienteKuranko, buscarClienteKurankoPorDatos, cuentasKurankoPorDatos, diagnostico, config, _construirSql: construirSql };
+module.exports = { buscar, porSku, porCodigos, codigoNorm, buscarClientes, listarClientes, clienteKuranko, buscarClienteKurankoPorDatos, cuentasKurankoPorDatos, diagnostico, config, _construirSql: construirSql };

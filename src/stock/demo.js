@@ -43,6 +43,11 @@ const PRODUCTOS = [
   ['LIQ-FRENO-DOT4', 'Líquido de frenos DOT4 250 ml', 18, 22],
   ['REF-1GAL', 'Refrigerante (galón)', 10, 55],
   ['LIM-INYEC', 'Limpiador de inyectores', 12, 26],
+  // Rodamientos de motor con el código de eBike Motor Centre en el SKU (para probar "Piezas del motor")
+  ['ROD-PLB20121', 'Rodamiento izquierdo cigüeñal Brose (PLB20121)', 4, 85],
+  ['ROD-PLB20123', 'Rodamiento interior cigüeñal Brose (PLB20123)', 1, 45],
+  ['ROD-PLB20125', 'Casquillo de agujas cigüeñal Brose (PLB20125)', 0, 60],
+  ['ROD-PLB00518', 'Rodamiento principal motor Bosch Gen2 (PLB00518)', 2, 70],
 ];
 
 function buscar(q) {
