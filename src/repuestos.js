@@ -252,6 +252,33 @@ async function codigosDe(ids) {
   return mapa;
 }
 
+/* ---------- Servicios de piezas por despiece (Mantenimiento, Upgrade, Overhaul, Overhaul v2…) ---------- */
+const TIPOS_SERVICIO = [
+  { key: 'mantenimiento', label: 'Mantenimiento', pill: 'pill-verde' },
+  { key: 'upgrade', label: 'Upgrade', pill: 'pill-azul' },
+  { key: 'overhaul', label: 'Overhaul', pill: 'pill-ambar' },
+];
+const tipoServicioDe = (v) => (TIPOS_SERVICIO.some((x) => x.key === v) ? v : null);
+
+// Servicios del despiece, cada uno con piezas: Map(repuesto_id → cantidad o null = la del motor).
+// Una variación sin servicios propios usa los de su base.
+async function serviciosDe(despieceId, prof = 0) {
+  const d = await db.one('SELECT id, base_id, nombre FROM despieces WHERE id = $1', [despieceId]);
+  if (!d) return [];
+  const svs = await db.many('SELECT * FROM despiece_servicios WHERE despiece_id = $1 ORDER BY orden, id', [despieceId]);
+  if (!svs.length && d.base_id && prof < 6) {
+    const base = await serviciosDe(d.base_id, prof + 1);
+    return base.map((s) => ({ ...s, heredado_de: s.heredado_de || d.base_id }));
+  }
+  const items = svs.length
+    ? await db.many('SELECT servicio_id, repuesto_id, cantidad FROM despiece_servicio_piezas WHERE servicio_id = ANY($1)', [svs.map((s) => s.id)])
+    : [];
+  for (const s of svs) {
+    s.piezas = new Map(items.filter((i) => i.servicio_id === s.id).map((i) => [i.repuesto_id, i.cantidad === null ? null : Number(i.cantidad)]));
+  }
+  return svs;
+}
+
 const VARIACION = {
   propia: null,
   heredada: { label: 'Heredada', pill: 'pill-gris' },
@@ -262,6 +289,7 @@ const VARIACION = {
 module.exports = {
   ESTADOS, VERIFICADO, TIPOS, NIVELES, FUENTES, MONEDAS, fmtPrecio, preciosMinDe,
   estadoDe, tipoLabel, nivel, seguro, normalizar, SQL_NORMALIZAR, VARIACION,
+  TIPOS_SERVICIO, tipoServicioDe, serviciosDe,
   contexto, efectivas, visibles, modelosConDespiece, dondeVa, todosLosModelos, codigosDe,
   raizDe, descendientes, familias, tablaFamilia,
 };

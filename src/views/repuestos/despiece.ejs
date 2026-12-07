@@ -19,13 +19,65 @@
   </div>
 </div>
 
+<% const svHeredados = servicios.length && servicios[0].heredado_de;
+   const editaSv = admin && !svHeredados;
+   const TS = (k) => R.TIPOS_SERVICIO.find(t => t.key === k) || { label: k, pill: 'pill-gris' }; %>
 <div class="dos-col">
   <div class="col-principal">
+    <section class="card" id="servicios">
+      <div class="card-h"><h2>Servicios de este motor</h2></div>
+      <p class="muted small">Cada servicio es la lista de piezas que se cambian, como un kit. Una pieza puede estar en varios (el overhaul también lleva las del mantenimiento). Se marcan en las columnas de la tabla de abajo. En la orden, al elegir el servicio, se marcan solas sus piezas.</p>
+      <% if (svHeredados) { %><p class="small">Usa los servicios de su base, <a href="/repuestos/despieces/<%= servicios[0].heredado_de %>">ver y editar ahí</a>.</p><% } %>
+      <% if (!servicios.length) { %><p class="muted small">Todavía no tiene servicios.</p><% } %>
+      <div class="sv-lista">
+        <% servicios.forEach(sv => { const t = TS(sv.tipo); %>
+          <div class="sv-item">
+            <div class="fila-entre">
+              <div><span class="pill <%= t.pill %>"><%= t.label %></span> <b><%= sv.nombre %></b> <span class="muted small">· <%= sv.piezas.size %> pieza<%= sv.piezas.size === 1 ? '' : 's' %></span></div>
+            </div>
+            <% if (sv.basado_en) { %><div class="small muted">Basado en: <%= sv.basado_en %></div><% } %>
+            <% if (sv.nota) { %><div class="small txt-ambar"><%= sv.nota %></div><% } %>
+            <% if (editaSv) { %>
+              <details class="manual rp-acciones">
+                <summary>Editar</summary>
+                <form method="post" action="/repuestos/despieces/<%= d.id %>/servicios/<%= sv.id %>" class="form mt-sm">
+                  <div class="grid-2">
+                    <label>Nombre <input name="nombre" value="<%= sv.nombre %>" maxlength="60" required></label>
+                    <label>Tipo <select name="tipo"><% R.TIPOS_SERVICIO.forEach(x => { %><option value="<%= x.key %>" <%= x.key === sv.tipo ? 'selected' : '' %>><%= x.label %></option><% }) %></select></label>
+                  </div>
+                  <label>Basado en <input name="basado_en" value="<%= sv.basado_en || '' %>" maxlength="200"></label>
+                  <label>Nota <input name="nota" value="<%= sv.nota || '' %>" maxlength="300"></label>
+                  <div class="fila"><button class="btn btn-sm btn-accent" type="submit">Guardar</button></div>
+                </form>
+                <form method="post" action="/repuestos/despieces/<%= d.id %>/servicios/<%= sv.id %>/eliminar" class="mt-sm">
+                  <button class="btn btn-sm btn-ghost txt-rojo" type="submit">Eliminar este servicio</button>
+                </form>
+              </details>
+            <% } %>
+          </div>
+        <% }) %>
+      </div>
+      <% if (editaSv) { %>
+        <details class="manual mt-sm">
+          <summary>+ Nuevo servicio (por ejemplo, otra versión del overhaul)</summary>
+          <form method="post" action="/repuestos/despieces/<%= d.id %>/servicios" class="form mt-sm">
+            <div class="grid-3">
+              <label>Nombre <input name="nombre" maxlength="60" required placeholder="Overhaul v3"></label>
+              <label>Tipo <select name="tipo"><% R.TIPOS_SERVICIO.forEach(x => { %><option value="<%= x.key %>" <%= x.key === 'overhaul' ? 'selected' : '' %>><%= x.label %></option><% }) %></select></label>
+              <label>Empezar con <select name="copiar_de"><option value="">Ninguna pieza</option><% servicios.forEach(x => { %><option value="<%= x.id %>">Las piezas de <%= x.nombre %></option><% }) %></select></label>
+            </div>
+            <label>Basado en <span class="muted small">(opcional)</span> <input name="basado_en" maxlength="200" placeholder="Ej.: kit Black Bearing EM-026-BOSCH"></label>
+            <div class="fila"><button class="btn btn-sm btn-accent" type="submit">Crear servicio</button></div>
+          </form>
+        </details>
+      <% } %>
+    </section>
+
     <section class="card tabla-wrap" id="piezas">
       <table class="tabla rp-tabla rp-tabla-despiece">
-        <thead><tr><th>Pos.</th><th>Pieza</th><th>Genérico · medidas</th><% if (d.base) { %><th>En esta variación</th><% } %></tr></thead>
+        <thead><tr><th>Pos.</th><th>Pieza</th><th>Genérico · medidas</th><% servicios.forEach(sv => { %><th class="sv-col" title="<%= sv.basado_en || '' %>"><%= sv.nombre %></th><% }) %><% if (d.base) { %><th>En esta variación</th><% } %></tr></thead>
         <tbody>
-          <% if (!visibles.length) { %><tr><td colspan="4" class="muted">Sin piezas todavía. Agrégalas abajo.</td></tr><% } %>
+          <% if (!visibles.length) { %><tr><td colspan="<%= 4 + servicios.length %>" class="muted">Sin piezas todavía. Agrégalas abajo.</td></tr><% } %>
           <% visibles.forEach(f => { const va = R.VARIACION[f.var]; const c = (codigos[f.repuesto_id] || [])[0]; %>
             <tr>
               <td><span class="rp-pos"><%= f.posicion || '—' %></span></td>
@@ -78,6 +130,14 @@
                 <% } %>
               </td>
               <td><b><%= f.generico || '—' %></b><div class="mono small"><%= f.medidas || '' %></div></td>
+              <% servicios.forEach(sv => { const en = sv.piezas.has(f.repuesto_id); const cant = sv.piezas.get(f.repuesto_id); %>
+                <td class="sv-col" data-label="<%= sv.nombre %>">
+                  <% if (editaSv) { %>
+                    <input type="checkbox" class="sv-check" <%= en ? 'checked' : '' %> data-url="/repuestos/despieces/<%= d.id %>/servicios/<%= sv.id %>/pieza" data-repuesto="<%= f.repuesto_id %>" aria-label="<%= f.nombre %> en <%= sv.nombre %>">
+                  <% } else if (en) { %>✓<% } %>
+                  <% if (en && cant) { %><span class="small muted">×<%= h.cantidad(cant) %></span><% } %>
+                </td>
+              <% }) %>
               <% if (d.base) { %><td><% if (va) { %><span class="pill <%= va.pill %>"><%= va.label %></span><% } %></td><% } %>
             </tr>
           <% }) %>
@@ -199,4 +259,5 @@
     <% } %>
   </aside>
 </div>
+<script src="/static/repuestos.js?v=<%= v %>"></script>
 <%- include('../partials/foot') %>

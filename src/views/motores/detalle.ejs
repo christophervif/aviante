@@ -47,10 +47,11 @@
   </div>
 
   <aside class="col-lateral">
-    <% if (preventivo || overhaul || m.modelo_id) { %>
+    <% if (preventivo || overhaul || upgrade || m.modelo_id) { %>
       <section class="card">
         <h2>Servicios para este modelo</h2>
-        <div class="fila-entre"><span>Preventivo</span><b><%= preventivo ? preventivo.nombre.replace('Mantenimiento preventivo', 'Preventivo') + ' · ' + h.dinero(preventivo.precio) : '—' %></b></div>
+        <div class="fila-entre"><span>Mantenimiento</span><b><%= preventivo ? preventivo.nombre.replace('Mantenimiento preventivo', 'Preventivo') + (preventivo.precio !== null ? ' · ' + h.dinero(preventivo.precio) : '') : '—' %></b></div>
+        <% if (upgrade) { %><div class="fila-entre mt-sm"><span>Upgrade</span><b><%= upgrade.nombre + (upgrade.precio !== null ? ' · ' + h.dinero(upgrade.precio) : ' · por horas') %></b></div><% } %>
         <div class="fila-entre mt-sm"><span>Overhaul</span><b><%= overhaul ? overhaul.nombre + ' · ' + h.dinero(overhaul.precio) : 'A cotizar' %></b></div>
         <% if (m.modelo_id) { %><a class="btn btn-sm mt" href="/repuestos?modelo=<%= m.modelo_id %>">Repuestos de este modelo →</a><% } %>
       </section>

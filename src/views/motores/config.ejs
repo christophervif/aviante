@@ -3,7 +3,7 @@
 <div class="encabezado">
   <div>
     <h1>Marcas y modelos de motor</h1>
-    <p class="muted">Para cada modelo eliges su preventivo y su overhaul. Al registrar un motor, el sistema sugiere esos paquetes. Si el overhaul queda vacío, sale "A cotizar".</p>
+    <p class="muted">Para cada modelo eliges su mantenimiento, su upgrade (solo Brose y Bosch Gen4), su overhaul y su despiece (la lista de piezas en Repuestos). Al registrar un motor, el sistema sugiere esos paquetes. Si el overhaul queda vacío, sale "A cotizar".</p>
   </div>
 </div>
 
@@ -23,17 +23,25 @@
     </form>
 
     <div class="modelos">
-      <div class="fila-modelo fila-modelo-cab muted small"><span>Modelo</span><span>Preventivo</span><span>Overhaul</span><span>Nota</span><span>Visible</span><span></span></div>
+      <div class="fila-modelo fila-modelo-cab muted small"><span>Modelo</span><span>Mantenimiento</span><span>Upgrade</span><span>Overhaul</span><span>Despiece <a href="/repuestos/despieces" class="small">(ver)</a></span><span>Nota</span><span>Visible</span><span></span></div>
       <% ma.modelos.forEach(mo => { %>
         <form method="post" action="/config/motores/modelos/<%= mo.id %>" class="fila-modelo <%= mo.activo ? '' : 'inactivo' %>">
                   <input name="nombre" value="<%= mo.nombre %>" aria-label="Modelo">
-                  <select name="preventivo_id" aria-label="Preventivo">
+                  <select name="preventivo_id" aria-label="Mantenimiento">
                     <option value="">—</option>
-                    <% paquetes.forEach(p => { %><option value="<%= p.id %>" <%= p.id === mo.preventivo_id ? 'selected' : '' %>><%= p.nombre %> · <%= h.dinero(p.precio) %></option><% }) %>
+                    <% paquetes.forEach(p => { %><option value="<%= p.id %>" <%= p.id === mo.preventivo_id ? 'selected' : '' %>><%= p.nombre %><%= p.precio !== null ? ' · ' + h.dinero(p.precio) : ' · por horas' %></option><% }) %>
+                  </select>
+                  <select name="upgrade_id" aria-label="Upgrade">
+                    <option value="">No se ofrece</option>
+                    <% paquetes.forEach(p => { %><option value="<%= p.id %>" <%= p.id === mo.upgrade_id ? 'selected' : '' %>><%= p.nombre %><%= p.precio !== null ? ' · ' + h.dinero(p.precio) : '' %></option><% }) %>
                   </select>
                   <select name="overhaul_id" aria-label="Overhaul">
                     <option value="">A cotizar</option>
-                    <% paquetes.forEach(p => { %><option value="<%= p.id %>" <%= p.id === mo.overhaul_id ? 'selected' : '' %>><%= p.nombre %> · <%= h.dinero(p.precio) %></option><% }) %>
+                    <% paquetes.forEach(p => { %><option value="<%= p.id %>" <%= p.id === mo.overhaul_id ? 'selected' : '' %>><%= p.nombre %><%= p.precio !== null ? ' · ' + h.dinero(p.precio) : ' · por horas' %></option><% }) %>
+                  </select>
+                  <select name="despiece_id" aria-label="Despiece">
+                    <option value="">Sin despiece</option>
+                    <% despieces.forEach(d => { %><option value="<%= d.id %>" <%= d.id === mo.despiece_id ? 'selected' : '' %>><%= d.nombre %></option><% }) %>
                   </select>
                   <input name="nota" value="<%= mo.nota || '' %>" placeholder="Nota (opcional)" aria-label="Nota">
                   <label class="check"><input type="checkbox" name="activo" value="1" <%= mo.activo ? 'checked' : '' %>></label>
@@ -47,8 +55,10 @@
     <form method="post" action="/config/motores/modelos" class="form fila-modelo fila-nuevo">
       <input type="hidden" name="marca_id" value="<%= ma.id %>">
       <input name="nombre" placeholder="Nuevo modelo de <%= ma.nombre %>" required>
-      <select name="preventivo_id"><option value="">Preventivo…</option><% paquetes.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %></option><% }) %></select>
+      <select name="preventivo_id"><option value="">Mantenimiento…</option><% paquetes.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %></option><% }) %></select>
+      <select name="upgrade_id"><option value="">Upgrade: no se ofrece</option><% paquetes.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %></option><% }) %></select>
       <select name="overhaul_id"><option value="">Overhaul: a cotizar</option><% paquetes.forEach(p => { %><option value="<%= p.id %>"><%= p.nombre %></option><% }) %></select>
+      <select name="despiece_id"><option value="">Despiece: ninguno</option><% despieces.forEach(d => { %><option value="<%= d.id %>"><%= d.nombre %></option><% }) %></select>
       <button class="btn btn-sm" type="submit">Agregar</button>
     </form>
   </section>

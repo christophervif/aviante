@@ -104,6 +104,19 @@
     });
     pintar();
   }));
+  // Botón de un servicio: marca exactamente sus piezas, con la cantidad del servicio
+  form.querySelectorAll('[data-pm-servicio]').forEach((b) => b.addEventListener('click', () => {
+    const sid = b.dataset.pmServicio;
+    checks.forEach((c) => {
+      let sv = {};
+      try { sv = JSON.parse(c.dataset.servicios || '{}'); } catch (e) { /* sin servicios */ }
+      c.checked = sid in sv;
+      const cant = c.closest('tr').querySelector('.pm-cant');
+      if (cant) cant.value = c.checked ? sv[sid] : (c.dataset.enMotor || 1);
+    });
+    form.querySelectorAll('[data-pm-servicio]').forEach((x) => { x.classList.toggle('btn-accent', x === b); x.classList.toggle('btn-ghost', x !== b); });
+    pintar();
+  }));
   checks.forEach((c) => c.addEventListener('change', pintar));
   const copiar = document.querySelector('.pm-copiar');
   const texto = document.querySelector('.pm-compra-texto');
@@ -215,4 +228,25 @@
   });
 
   if (/[?&]marcar=1/.test(location.search)) modo(true);
+})();
+
+// Despiece: poner o quitar una pieza de un servicio (se guarda al marcar)
+(function () {
+  document.querySelectorAll('.sv-check').forEach((c) => c.addEventListener('change', async () => {
+    c.disabled = true;
+    try {
+      const r = await fetch(c.dataset.url, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams({ repuesto_id: c.dataset.repuesto, incluir: c.checked ? '1' : '0' }),
+      });
+      if (!r.ok) throw new Error(r.status);
+      c.closest('td').classList.add('sv-guardado');
+      setTimeout(() => c.closest('td').classList.remove('sv-guardado'), 900);
+    } catch (e) {
+      c.checked = !c.checked;
+      alert('No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.');
+    }
+    c.disabled = false;
+  }));
 })();

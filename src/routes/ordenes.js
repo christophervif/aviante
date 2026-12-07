@@ -228,7 +228,7 @@ router.get('/ordenes/:id', async (req, res) => {
   ]);
   const base = `${req.protocol}://${req.get('host')}`;
   const enlace = `${process.env.APP_URL || base}/t/${o.token}`;
-  const sugeridos = o.motor ? catalogo.filter((c) => [o.motor.preventivo_id, o.motor.overhaul_id].includes(c.id)) : [];
+  const sugeridos = o.motor ? [o.motor.preventivo_id, o.motor.upgrade_id, o.motor.overhaul_id].map((id) => catalogo.find((c) => c.id === id)).filter(Boolean) : [];
   const marcas = o.motor ? [] : await M.marcasConModelos();
   const motoresCliente = o.motor ? [] : await db.many(`
     SELECT mt.id, mt.serial, ma.nombre AS marca, mo.nombre AS modelo FROM motores mt

@@ -81,9 +81,9 @@ router.get('/catalogo/:id', async (req, res) => {
       db.many(`SELECT id, nombre, categoria, horas, activo FROM catalogo_servicios
                WHERE tipo = 'trabajo' AND id NOT IN (SELECT trabajo_id FROM paquete_trabajos WHERE paquete_id = $1)
                ORDER BY activo DESC, orden, nombre`, [s.id]),
-      db.many(`SELECT ma.nombre AS marca, mo.nombre AS modelo, (mo.preventivo_id = $1) AS como_preventivo
+      db.many(`SELECT ma.nombre AS marca, mo.nombre AS modelo, (mo.preventivo_id = $1) AS como_preventivo, (mo.upgrade_id = $1) AS como_upgrade
                FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id
-               WHERE mo.preventivo_id = $1 OR mo.overhaul_id = $1 ORDER BY ma.orden, mo.orden`, [s.id]),
+               WHERE mo.preventivo_id = $1 OR mo.overhaul_id = $1 OR mo.upgrade_id = $1 ORDER BY ma.orden, mo.orden`, [s.id]),
     ]);
     const kitTrabajos = trabajos.length
       ? await db.many(`SELECT i.*, t.nombre AS trabajo FROM catalogo_items i JOIN catalogo_servicios t ON t.id = i.servicio_id

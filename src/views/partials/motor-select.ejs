@@ -1,6 +1,6 @@
 <%# params: marcas (con modelos), marcaId, modeloId, prefijo (nombre de campos, ej. '' o 'motor_') %>
 <% const pre = typeof prefijo !== 'undefined' ? prefijo : ''; %>
-<div class="grid-2 motor-select" data-admin="<%= (typeof user !== 'undefined' && user && user.rol === 'admin') ? 1 : '' %>" data-marcas="<%= JSON.stringify(marcas.map(m => ({ id: m.id, nombre: m.nombre, modelos: m.modelos.filter(x => x.activo || x.id === modeloId).map(x => ({ id: x.id, nombre: x.nombre, nota: x.nota, preventivo: x.preventivo_nombre, overhaul: x.overhaul_nombre })) }))) %>">
+<div class="grid-2 motor-select" data-admin="<%= (typeof user !== 'undefined' && user && user.rol === 'admin') ? 1 : '' %>" data-marcas="<%= JSON.stringify(marcas.map(m => ({ id: m.id, nombre: m.nombre, modelos: m.modelos.filter(x => x.activo || x.id === modeloId).map(x => ({ id: x.id, nombre: x.nombre, nota: x.nota, preventivo: x.preventivo_nombre, overhaul: x.overhaul_nombre, upgrade: x.upgrade_nombre })) }))) %>">
   <label>Marca del motor
     <select name="<%= pre %>marca_id" class="sel-marca">
       <option value="">Elige la marca…</option>

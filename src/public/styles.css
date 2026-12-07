@@ -479,7 +479,7 @@ a.link, .link { color: var(--accent); }
 .fila-modelo { display: grid; gap: .4rem; grid-template-columns: 1fr 1fr; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .fila-modelo-cab { display: none; }
 @media (min-width: 900px) {
-  .fila-modelo { grid-template-columns: 1fr 1.4fr 1.4fr 1.3fr 1.2fr 60px 130px; }
+  .fila-modelo { grid-template-columns: 1fr 1.3fr 1.1fr 1.3fr 1.3fr 1.1fr 60px 130px; }
   .fila-modelo-cab { display: grid; border-bottom: 0; padding-bottom: 0; }
 }
 .fila-nuevo { border-bottom: 0; }
@@ -888,3 +888,15 @@ a.btn-x { display: inline-flex; align-items: center; justify-content: center; te
 .rp-tabla tr[id] { scroll-margin-top: 90px; }
 .rp-tabla tr:target td { background: #FFF3C4; transition: background .3s; }
 .rp-tabla .rp-pos[data-marca] { cursor: pointer; }
+
+/* Servicios de piezas por despiece: Mantenimiento / Upgrade / Overhaul / Overhaul v2 */
+.sv-lista { display: grid; gap: .5rem; margin-top: .5rem; }
+.sv-item { border: 1px solid var(--line); border-radius: 10px; padding: .55rem .7rem; }
+.rp-tabla th.sv-col { text-align: center; font-size: .72rem; white-space: nowrap; }
+.rp-tabla td.sv-col { text-align: center; white-space: nowrap; }
+.sv-check { width: 1.1rem; height: 1.1rem; cursor: pointer; }
+td.sv-guardado { background: #e3f4ea; transition: background .3s; }
+.pm-paq { display: inline-block; font-size: .7rem; font-weight: 600; padding: .05rem .4rem; border-radius: 999px; vertical-align: middle; background: #eef1f4; color: #4a5560; }
+.pm-paq-mantenimiento { background: #e3f4ea; color: #1f6b41; }
+.pm-paq-upgrade { background: #e4eefb; color: #1f4f8f; }
+.pm-paq-overhaul { background: #fbf0dc; color: #8a5a00; }

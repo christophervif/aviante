@@ -20,7 +20,7 @@ const idDe = (v) => {
 const SELECT_MOTOR = `
   SELECT mt.id, mt.serial, mt.marca_id, mt.modelo_id, mt.cliente_id, mt.equipo_id, mt.notas, mt.creado_en,
          (mt.foto IS NOT NULL) AS tiene_foto, mt.foto_ancho, mt.foto_alto,
-         ma.nombre AS marca, mo.nombre AS modelo, mo.nota AS modelo_nota, mo.preventivo_id, mo.overhaul_id,
+         ma.nombre AS marca, mo.nombre AS modelo, mo.nota AS modelo_nota, mo.preventivo_id, mo.overhaul_id, mo.upgrade_id,
          c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.perfil AS cliente_perfil,
          (SELECT max(o.fecha_entrega) FROM ordenes o WHERE o.motor_id = mt.id AND o.estado = 'entregado') AS ultimo_servicio,
          (SELECT count(*)::int FROM ordenes o WHERE o.motor_id = mt.id) AS n_ordenes
@@ -90,7 +90,7 @@ router.get('/motores/:id', async (req, res) => {
                (SELECT count(*)::int FROM orden_pasos p WHERE p.orden_id = o.id AND p.hecho_en IS NOT NULL) AS pasos_hechos
              FROM ordenes o JOIN clientes c ON c.id = o.cliente_id LEFT JOIN equipos e ON e.id = o.equipo_id
              WHERE o.motor_id = $1 ORDER BY o.id DESC`, [m.id]),
-    db.many('SELECT id, nombre, precio FROM catalogo_servicios WHERE id = ANY($1)', [[m.preventivo_id, m.overhaul_id].filter(Boolean)]),
+    db.many('SELECT id, nombre, precio FROM catalogo_servicios WHERE id = ANY($1)', [[m.preventivo_id, m.overhaul_id, m.upgrade_id].filter(Boolean)]),
   ]);
   let proximo = null;
   if (m.ultimo_servicio && m.cliente_id) {
@@ -101,6 +101,7 @@ router.get('/motores/:id', async (req, res) => {
     m, propietarios, ordenes, proximo,
     preventivo: sugeridos.find((x) => x.id === m.preventivo_id) || null,
     overhaul: sugeridos.find((x) => x.id === m.overhaul_id) || null,
+    upgrade: sugeridos.find((x) => x.id === m.upgrade_id) || null,
     marcas: await M.marcasConModelos(false),
   });
 });
@@ -219,13 +220,14 @@ router.post('/api/motores/modelos', async (req, res) => {
 /* ---------- Marcas y modelos (admin) ---------- */
 
 router.get('/config/motores', requireAdmin, async (req, res) => {
-  const [marcas, paquetes, usados] = await Promise.all([
+  const [marcas, paquetes, usados, despieces] = await Promise.all([
     M.marcasConModelos(false),
     db.many(`SELECT id, nombre, precio, categoria FROM catalogo_servicios WHERE tipo = 'paquete' ORDER BY orden, nombre`),
     db.many('SELECT modelo_id, count(*)::int AS n FROM motores WHERE modelo_id IS NOT NULL GROUP BY modelo_id'),
+    db.many('SELECT id, nombre FROM despieces ORDER BY nombre'),
   ]);
   const uso = Object.fromEntries(usados.map((u) => [u.modelo_id, u.n]));
-  res.render('motores/config', { marcas, paquetes, uso });
+  res.render('motores/config', { marcas, paquetes, uso, despieces });
 });
 
 router.post('/config/motores/marcas', requireAdmin, async (req, res) => {
@@ -253,9 +255,9 @@ router.post('/config/motores/modelos', requireAdmin, async (req, res) => {
   const marcaId = idDe(b.marca_id);
   if (marcaId && txt(b.nombre)) {
     try {
-      await db.query(`INSERT INTO motor_modelos (marca_id, nombre, preventivo_id, overhaul_id, orden)
-                      VALUES ($1,$2,$3,$4,(SELECT COALESCE(max(orden),0)+1 FROM motor_modelos WHERE marca_id = $1))`,
-      [marcaId, txt(b.nombre), idDe(b.preventivo_id), idDe(b.overhaul_id)]);
+      await db.query(`INSERT INTO motor_modelos (marca_id, nombre, preventivo_id, overhaul_id, despiece_id, upgrade_id, orden)
+                      VALUES ($1,$2,$3,$4,$5,$6,(SELECT COALESCE(max(orden),0)+1 FROM motor_modelos WHERE marca_id = $1))`,
+      [marcaId, txt(b.nombre), idDe(b.preventivo_id), idDe(b.overhaul_id), idDe(b.despiece_id), idDe(b.upgrade_id)]);
       req.flash('ok', 'Modelo agregado.');
     } catch (e) { req.flash('error', 'Ese modelo ya existe en la marca.'); }
   }
@@ -279,8 +281,10 @@ router.post('/config/motores/modelos/:id', requireAdmin, async (req, res) => {
   } else {
     try {
       await db.query(`UPDATE motor_modelos SET nombre = COALESCE($2, nombre), preventivo_id = $3, overhaul_id = $4,
-                        nota = $5, activo = $6 WHERE id = $1`,
-      [id, txt(b.nombre), idDe(b.preventivo_id), idDe(b.overhaul_id), txt(b.nota), b.activo === '1']);
+                        nota = $5, activo = $6, despiece_id = CASE WHEN $7 THEN $8::int ELSE despiece_id END,
+                        upgrade_id = CASE WHEN $9 THEN $10::int ELSE upgrade_id END WHERE id = $1`,
+      [id, txt(b.nombre), idDe(b.preventivo_id), idDe(b.overhaul_id), txt(b.nota), b.activo === '1', 'despiece_id' in b, idDe(b.despiece_id),
+        'upgrade_id' in b, idDe(b.upgrade_id)]);
       req.flash('ok', 'Modelo actualizado.');
     } catch (e) { req.flash('error', 'Ya existe un modelo con ese nombre en la marca.'); }
   }

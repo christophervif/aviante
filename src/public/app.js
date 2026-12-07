@@ -279,7 +279,7 @@
       const mo = m && m.modelos.find((x) => String(x.id) === selModelo.value);
       if (!mo) { sug.innerHTML = ''; return; }
       const sinPaquetes = !mo.preventivo && !mo.overhaul;
-      sug.innerHTML = `Preventivo: <b>${esc(mo.preventivo || '—')}</b> · Overhaul: <b>${esc(mo.overhaul || 'a cotizar')}</b>${mo.nota ? '<br>' + esc(mo.nota) : ''}`
+      sug.innerHTML = `Mantenimiento: <b>${esc(mo.preventivo || '—')}</b>${mo.upgrade ? ' · Upgrade: <b>' + esc(mo.upgrade) + '</b>' : ''} · Overhaul: <b>${esc(mo.overhaul || 'a cotizar')}</b>${mo.nota ? '<br>' + esc(mo.nota) : ''}`
         + (sinPaquetes ? `<br>Este modelo aún no tiene mantenimiento asignado${esAdmin ? ' · <a href="/config/motores#marca-' + m.id + '" target="_blank">asignarlo en Marcas y modelos</a>' : ' (pídeselo al administrador)'}.` : '');
     };
     const abrir = (tipo) => {

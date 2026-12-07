@@ -82,7 +82,7 @@
           <% sugeridos.forEach(c => { %>
             <form method="post" action="/ordenes/<%= o.id %>/servicios" class="inline">
               <input type="hidden" name="catalogo_id" value="<%= c.id %>">
-              <button class="btn btn-sm btn-sugerido" type="submit">+ <%= c.nombre %> · <%= h.dinero(c.precio) %></button>
+              <button class="btn btn-sm btn-sugerido" type="submit">+ <%= c.nombre %><%= c.precio !== null && c.precio !== undefined ? ' · ' + h.dinero(c.precio) : '' %></button>
             </form>
           <% }) %>
           <% if (!o.motor.overhaul_id) { %><span class="small muted">Overhaul: a cotizar</span><% } %>
@@ -258,8 +258,16 @@
           <p class="muted small">Marca las piezas que vas a cambiar. El sistema busca en Kuranko el producto cuyo SKU tiene el código de eBike Motor Centre y te dice si hay stock o qué falta comprar.</p>
         <% } %>
         <form method="post" action="/ordenes/<%= o.id %>/piezas-motor" class="pm-form">
+          <% if (pm.propuestas.length) { %>
+            <p class="flash flash-aviso small">Marqué las <%= pm.propuestas.length %> piezas del servicio <b><%= pm.servicio.nombre %></b> de este motor. Revisa y pulsa <b>Guardar piezas</b> para confirmarlas.</p>
+          <% } else if (!pm.resumen.elegidas && !pm.tipo && pm.servicios.length) { %>
+            <p class="muted small">Cuando la orden tenga el paquete de mantenimiento, upgrade u overhaul, las piezas de ese servicio se marcan solas.</p>
+          <% } %>
           <div class="pm-rapido">
             <span class="muted small">Marcar:</span>
+            <% pm.servicios.forEach(sv => { %>
+              <button type="button" class="btn btn-sm <%= pm.servicio && pm.servicio.id === sv.id ? 'btn-accent' : 'btn-ghost' %>" data-pm-servicio="<%= sv.id %>" title="<%= sv.basado_en || '' %>"><%= sv.nombre %> (<%= sv.n %>)</button>
+            <% }) %>
             <button type="button" class="btn btn-sm btn-ghost" data-pm-marcar="rodamientos">Todos los rodamientos</button>
             <button type="button" class="btn btn-sm btn-ghost" data-pm-marcar="todo">Todo</button>
             <button type="button" class="btn btn-sm btn-ghost" data-pm-marcar="nada">Nada</button>
@@ -269,13 +277,14 @@
               <thead><tr><th><span class="sr">Cambiar</span></th><th>Pieza</th><th>Cant.</th><th>En Kuranko</th><th>Situación</th></tr></thead>
               <tbody>
                 <% pm.piezas.forEach(p => { %>
-                  <tr class="<%= p.cantidad ? 'pm-elegida' : '' %>">
-                    <td><input type="checkbox" name="pieza_<%= p.repuesto_id %>" value="1" <%= p.cantidad ? 'checked' : '' %> data-tipo="<%= p.tipo %>" aria-label="Cambiar <%= p.nombre %>"></td>
+                  <% const prop = pm.propuestas.find(x => x.id === p.repuesto_id); const marcada = p.cantidad || prop; %>
+                  <tr class="<%= marcada ? 'pm-elegida' : '' %>">
+                    <td><input type="checkbox" name="pieza_<%= p.repuesto_id %>" value="1" <%= marcada ? 'checked' : '' %> data-tipo="<%= p.tipo %>" data-servicios="<%= JSON.stringify(Object.fromEntries(p.servicios.map(x => [x.id, x.cantidad]))) %>" data-en-motor="<%= p.enMotor %>" aria-label="Cambiar <%= p.nombre %>"></td>
                     <td>
-                      <% if (p.posicion) { %><span class="rp-pos rp-pos-sm"><%= p.posicion %></span> <% } %><a href="/repuestos/<%= p.repuesto_id %>"><%= p.nombre %></a>
+                      <% if (p.posicion) { %><span class="rp-pos rp-pos-sm"><%= p.posicion %></span> <% } %><a href="/repuestos/<%= p.repuesto_id %>"><%= p.nombre %></a><% p.servicios.forEach(x => { %> <span class="pm-paq pm-paq-<%= x.tipo %>"><%= x.nombre %></span><% }) %>
                       <div class="muted small"><% if (p.codigoEmc) { %><span class="mono"><%= p.codigoEmc.codigo %></span><% } else { %>sin código EMC<% } %><%= p.generico ? ' · ' + p.generico : '' %><%= p.medidas ? ' · ' + p.medidas + ' mm' : '' %></div>
                     </td>
-                    <td data-label="Cant."><input type="number" name="cant_<%= p.repuesto_id %>" value="<%= p.cantidad || p.enMotor %>" min="1" step="1" class="pm-cant" aria-label="Cantidad de <%= p.nombre %>"></td>
+                    <td data-label="Cant."><input type="number" name="cant_<%= p.repuesto_id %>" value="<%= p.cantidad || (prop && prop.cantidad) || p.enMotor %>" min="1" step="1" class="pm-cant" aria-label="Cantidad de <%= p.nombre %>"></td>
                     <td data-label="En Kuranko" class="small">
                       <% if (pm.errorStock) { %><span class="muted">—</span>
                       <% } else if (!p.productos.length) { %><span class="muted">No está</span>

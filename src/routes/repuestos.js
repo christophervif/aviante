@@ -200,6 +200,14 @@ router.post('/repuestos/despieces', requireAdmin, async (req, res) => {
           await c.query(`INSERT INTO despiece_piezas (despiece_id, repuesto_id, posicion, cantidad, nota, codigo_motor, orden)
                          VALUES ($1,$2,$3,$4,$5,$6,$7)`, [d.id, f.repuesto_id, f.posicion, f.cantidad, f.nota, f.codigo_motor, f.orden]);
         }
+        // También sus servicios (Mantenimiento, Overhaul…)
+        for (const s of await R.serviciosDe(desdeId)) {
+          const n = (await c.query(`INSERT INTO despiece_servicios (despiece_id, tipo, nombre, basado_en, nota, orden)
+                                    VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [d.id, s.tipo, s.nombre, s.basado_en, s.nota, s.orden])).rows[0];
+          for (const [rid, cant] of s.piezas) {
+            await c.query('INSERT INTO despiece_servicio_piezas (servicio_id, repuesto_id, cantidad) VALUES ($1,$2,$3)', [n.id, rid, cant]);
+          }
+        }
       }
       return d.id;
     });
@@ -221,11 +229,84 @@ router.get('/repuestos/despieces/:id', async (req, res) => {
   const bases = [...ctx.despieces.values()].filter((x) => !x.base_id && x.id !== d.id);
   const hijas = [...ctx.despieces.values()].filter((x) => x.base_id === d.id);
   res.render('repuestos/despiece', {
-    d, filas, codigos, bases, hijas, R,
+    d, filas, codigos, bases, hijas, R, servicios: await R.serviciosDe(d.id),
     modelos: ctx.modelos.filter((m) => m.activo || m.despiece_id === d.id),
     despiecesPorId: ctx.despieces,
     piezas: await piezasParaElegir(),
   });
+});
+
+/* ---------- Servicios del despiece: qué piezas lleva cada uno ---------- */
+router.post('/repuestos/despieces/:id/servicios', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const nombre = txt(req.body.nombre, 60);
+  const tipo = R.tipoServicioDe(req.body.tipo);
+  if (!nombre || !tipo) {
+    req.flash('error', 'Ponle nombre y tipo al servicio.');
+    return res.redirect(`/repuestos/despieces/${id}#servicios`);
+  }
+  try {
+    await db.tx(async (c) => {
+      const s = (await c.query(`INSERT INTO despiece_servicios (despiece_id, tipo, nombre, basado_en, orden)
+                                VALUES ($1,$2,$3,$4,(SELECT COALESCE(max(orden),0)+1 FROM despiece_servicios WHERE despiece_id = $1)) RETURNING id`,
+      [id, tipo, nombre, txt(req.body.basado_en, 200)])).rows[0];
+      const desde = idDe(req.body.copiar_de);
+      if (desde) {
+        const origen = (await R.serviciosDe(id)).find((x) => x.id === desde);
+        if (origen) {
+          for (const [rid, cant] of origen.piezas) {
+            await c.query('INSERT INTO despiece_servicio_piezas (servicio_id, repuesto_id, cantidad) VALUES ($1,$2,$3)', [s.id, rid, cant]);
+          }
+        }
+      }
+    });
+    await tocarDespiece(id);
+    req.flash('ok', `Servicio «${nombre}» creado. Marca sus piezas en la tabla.`);
+  } catch (e) {
+    req.flash('error', e.code === '23505' ? 'Ya hay un servicio con ese nombre en este despiece.' : 'No se pudo crear el servicio.');
+  }
+  res.redirect(`/repuestos/despieces/${id}#servicios`);
+});
+
+router.post('/repuestos/despieces/:id/servicios/:sid', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const sid = idDe(req.params.sid) || 0;
+  try {
+    await db.query(`UPDATE despiece_servicios SET nombre = COALESCE($3, nombre), tipo = COALESCE($4, tipo), basado_en = $5, nota = $6
+                    WHERE id = $2 AND despiece_id = $1`,
+    [id, sid, txt(req.body.nombre, 60), R.tipoServicioDe(req.body.tipo), txt(req.body.basado_en, 200), txt(req.body.nota, 300)]);
+    await tocarDespiece(id);
+    req.flash('ok', 'Servicio actualizado.');
+  } catch (e) {
+    req.flash('error', 'Ya hay un servicio con ese nombre en este despiece.');
+  }
+  res.redirect(`/repuestos/despieces/${id}#servicios`);
+});
+
+router.post('/repuestos/despieces/:id/servicios/:sid/eliminar', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  await db.query('DELETE FROM despiece_servicios WHERE id = $2 AND despiece_id = $1', [id, idDe(req.params.sid) || 0]);
+  await tocarDespiece(id);
+  req.flash('ok', 'Servicio eliminado.');
+  res.redirect(`/repuestos/despieces/${id}#servicios`);
+});
+
+// Poner o quitar una pieza de un servicio (desde la tabla del despiece)
+router.post('/repuestos/despieces/:id/servicios/:sid/pieza', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const sid = idDe(req.params.sid) || 0;
+  const rid = idDe(req.body.repuesto_id);
+  const sv = await db.one('SELECT id FROM despiece_servicios WHERE id = $1 AND despiece_id = $2', [sid, id]);
+  if (sv && rid) {
+    if (req.body.incluir === '1') {
+      await db.query(`INSERT INTO despiece_servicio_piezas (servicio_id, repuesto_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [sid, rid]);
+    } else {
+      await db.query('DELETE FROM despiece_servicio_piezas WHERE servicio_id = $1 AND repuesto_id = $2', [sid, rid]);
+    }
+    await tocarDespiece(id);
+  }
+  if ((req.get('accept') || '').includes('application/json')) return res.json({ ok: !!sv });
+  res.redirect(`/repuestos/despieces/${id}#piezas`);
 });
 
 router.post('/repuestos/despieces/:id', requireAdmin, async (req, res) => {

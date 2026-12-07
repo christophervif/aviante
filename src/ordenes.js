@@ -96,7 +96,7 @@ async function cargarDetalle(o) {
              WHERE p.orden_id = $1 ORDER BY p.orden_servicio_id, p.posicion, p.id`, [o.id]),
     o.motor_id ? db.one(`SELECT mt.id, mt.serial, mt.cliente_id, (mt.foto IS NOT NULL) AS tiene_foto, mt.foto_ancho, mt.foto_alto,
                                 ma.nombre AS marca, mo.nombre AS modelo, mo.id AS modelo_id, mo.nota AS modelo_nota,
-                                mo.preventivo_id, mo.overhaul_id
+                                mo.preventivo_id, mo.overhaul_id, mo.upgrade_id
                          FROM motores mt JOIN motor_marcas ma ON ma.id = mt.marca_id
                          LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id WHERE mt.id = $1`, [o.motor_id]) : null,
   ]);

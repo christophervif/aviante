@@ -50,10 +50,12 @@ async function marcasConModelos(soloActivos = true) {
   const marcas = await db.many(`SELECT * FROM motor_marcas ${soloActivos ? 'WHERE activo' : ''} ORDER BY orden, nombre`);
   const modelos = await db.many(`
     SELECT mo.*, pv.nombre AS preventivo_nombre, pv.precio AS preventivo_precio,
-           ov.nombre AS overhaul_nombre, ov.precio AS overhaul_precio
+           ov.nombre AS overhaul_nombre, ov.precio AS overhaul_precio,
+           up.nombre AS upgrade_nombre, up.precio AS upgrade_precio
     FROM motor_modelos mo
     LEFT JOIN catalogo_servicios pv ON pv.id = mo.preventivo_id
     LEFT JOIN catalogo_servicios ov ON ov.id = mo.overhaul_id
+    LEFT JOIN catalogo_servicios up ON up.id = mo.upgrade_id
     ${soloActivos ? 'WHERE mo.activo' : ''} ORDER BY mo.orden, mo.nombre`);
   for (const m of marcas) m.modelos = modelos.filter((x) => x.marca_id === m.id);
   return marcas;

@@ -80,8 +80,22 @@ async function analizar(o) {
     };
   });
   const elegidasL = piezas.filter((p) => p.cantidad);
+  // Servicios del despiece (Mantenimiento, Upgrade, Overhaul, Overhaul v2…) y en cuáles va cada pieza
+  const servicios = await R.serviciosDe(mod.despiece_id);
+  for (const p of piezas) {
+    p.servicios = servicios.filter((s) => s.piezas.has(p.repuesto_id))
+      .map((s) => ({ id: s.id, nombre: s.nombre, tipo: s.tipo, cantidad: s.piezas.get(p.repuesto_id) || p.enMotor }));
+  }
+  const tipo = servicioDeOrden(o);
+  const servicio = tipo ? servicios.find((s) => s.tipo === tipo) || null : null;
   return {
     estado: 'ok', despiece, piezas, errorStock,
+    servicios: servicios.map((s) => ({ id: s.id, nombre: s.nombre, tipo: s.tipo, n: s.piezas.size, basado_en: s.basado_en })),
+    tipo, servicio: servicio ? { id: servicio.id, nombre: servicio.nombre } : null,
+    // Sin piezas guardadas todavía: se proponen las del servicio de la orden (hay que guardar para confirmarlas)
+    propuestas: !elegidasL.length && servicio
+      ? piezas.filter((p) => servicio.piezas.has(p.repuesto_id)).map((p) => ({ id: p.repuesto_id, cantidad: servicio.piezas.get(p.repuesto_id) || p.enMotor }))
+      : [],
     resumen: {
       elegidas: elegidasL.length,
       enStock: elegidasL.filter((p) => p.situacion === 'en_stock').length,
@@ -89,6 +103,22 @@ async function analizar(o) {
       porCargar: elegidasL.filter((p) => p.situacion === 'en_stock' && p.cargada < p.cantidad).length,
     },
   };
+}
+
+// Qué servicio trae la orden: por los paquetes asignados al modelo del motor o, si no, por el nombre del paquete
+function servicioDeOrden(o) {
+  const m = o.motor || {};
+  const niveles = (o.servicios || []).filter((s) => !s.es_credito).map((s) => {
+    if (s.catalogo_id && s.catalogo_id === m.overhaul_id) return 'overhaul';
+    if (s.catalogo_id && s.catalogo_id === m.upgrade_id) return 'upgrade';
+    if (s.catalogo_id && s.catalogo_id === m.preventivo_id) return 'mantenimiento';
+    const n = String(s.descripcion || '').toLowerCase();
+    if (/overhaul/.test(n)) return 'overhaul';
+    if (/upgrade/.test(n) && s.categoria !== 'adicional') return 'upgrade';
+    if (s.categoria === 'preventivo' && /mantenimiento|preventivo/.test(n)) return 'mantenimiento';
+    return null;
+  });
+  return ['overhaul', 'upgrade', 'mantenimiento'].find((k) => niveles.includes(k)) || null;
 }
 
 // Texto de la lista de compra (lo que falta), para copiar y mandar al proveedor
@@ -108,4 +138,4 @@ function listaCompra(a, conPrecios) {
   return `Repuestos para ${a.despiece.nombre}:\n${lineas.join('\n')}`;
 }
 
-module.exports = { analizar, listaCompra };
+module.exports = { analizar, listaCompra, servicioDeOrden };
