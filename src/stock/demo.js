@@ -47,6 +47,7 @@ const PRODUCTOS = [
   ['ROD-PLB20121', 'Rodamiento izquierdo cigüeñal Brose (PLB20121)', 4, 85],
   ['ROD-PLB20123', 'Rodamiento interior cigüeñal Brose (PLB20123)', 1, 45],
   ['ROD-PLB20125', 'Casquillo de agujas cigüeñal Brose (PLB20125)', 0, 60],
+  ['ROD-EM009BROSE', 'Casquillo de agujas cigüeñal Brose · Black Bearing (EM-009-BROSE)', 3, 55],
   ['ROD-PLB00518', 'Rodamiento principal motor Bosch Gen2 (PLB00518)', 2, 70],
 ];
 

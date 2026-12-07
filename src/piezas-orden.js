@@ -8,6 +8,8 @@ const config = require('./config');
 const h = require('./helpers');
 
 const FUENTE_SKU = 'eBike Motor Centre';
+// En Kuranko puede haber un producto por proveedor: uno con el código EMC en el SKU y otro con el de Black Bearing
+const FUENTES_SKU = ['eBike Motor Centre', 'Black Bearing'];
 const SERV = { mantenimiento: 'Mantenimiento', upgrade: 'Upgrade', overhaul: 'Overhaul' };
 
 // Qué servicio es un paquete del catálogo para este motor: por los paquetes asignados a su modelo o, si no, por el nombre
@@ -35,7 +37,7 @@ async function productosDe(repuestoIds) {
     R.codigosDe(ids),
     db.many('SELECT id, kuranko_sku FROM repuestos WHERE id = ANY($1)', [ids]),
   ]);
-  const cods = new Map(ids.map((id) => [id, (codigos[id] || []).filter((c) => c.fuente === FUENTE_SKU).map((c) => stock.codigoNorm(c.codigo))]));
+  const cods = new Map(ids.map((id) => [id, (codigos[id] || []).filter((c) => FUENTES_SKU.includes(c.fuente)).map((c) => stock.codigoNorm(c.codigo))]));
   const porPieza = new Map();
   try {
     const prods = await stock.porCodigos([...cods.values()].flat());
@@ -93,49 +95,59 @@ async function estado(o) {
   const conStock = lineas.filter((l) => l.sku || l.repuesto_id);
   if (!conStock.length) return res;
 
-  // Líneas de pieza que aún no tenían producto en Kuranko: se buscan de nuevo (por si ya se creó)
-  const { porPieza, error } = await productosDe(conStock.filter((l) => !l.sku).map((l) => l.repuesto_id));
+  // Productos de Kuranko de cada pieza (puede haber uno por proveedor: EMC y Black Bearing)
+  const { porPieza, error } = await productosDe(conStock.filter((l) => l.repuesto_id).map((l) => l.repuesto_id));
   if (error) res.errorStock = error;
-  for (const l of conStock.filter((x) => !x.sku)) {
-    const prod = (porPieza.get(l.repuesto_id) || [])[0];
-    if (prod) {
-      l.sku = prod.sku;
-      await db.query(`UPDATE orden_repuestos SET sku = $2, origen = 'stock',
-                        precio_unit = CASE WHEN NOT incluido AND precio_unit = 0 THEN $3 ELSE precio_unit END WHERE id = $1`,
-      [l.id, prod.sku, Number(prod.precio) || 0]);
-    }
-  }
   // Stock de cada SKU y lo que otras órdenes abiertas ya separaron (Kuranko lo sigue contando hasta registrar la venta)
-  const skus = [...new Set(conStock.map((l) => l.sku).filter(Boolean))];
   const stockDe = new Map();
-  if (skus.length && !res.errorStock) {
+  for (const lista of porPieza.values()) for (const p of lista) stockDe.set(p.sku, Math.max(Number(p.stock) || 0, 0));
+  const sueltos = [...new Set(conStock.filter((l) => !l.repuesto_id && l.sku).map((l) => l.sku))];
+  if (sueltos.length && !res.errorStock) {
     try {
-      for (const p of await stock.porCodigos(skus)) {
-        if (skus.includes(p.sku)) stockDe.set(p.sku, Math.max(Number(p.stock) || 0, 0));
-      }
-      for (const s of skus.filter((x) => !stockDe.has(x))) {
-        const p = await stock.porSku(s);
-        if (p) stockDe.set(s, Math.max(Number(p.stock) || 0, 0));
+      for (const p of await stock.porCodigos(sueltos)) if (sueltos.includes(p.sku)) stockDe.set(p.sku, Math.max(Number(p.stock) || 0, 0));
+      for (const x of sueltos.filter((y) => !stockDe.has(y))) {
+        const p = await stock.porSku(x);
+        if (p) stockDe.set(x, Math.max(Number(p.stock) || 0, 0));
       }
     } catch (e) { res.errorStock = e.message; }
   }
+  const skus = [...stockDe.keys()];
   const reservas = skus.length ? await db.many(
     `SELECT r.sku, sum(r.cantidad)::float AS n, string_agg(DISTINCT o.id::text, ',') AS ordenes
        FROM orden_repuestos r JOIN ordenes o ON o.id = r.orden_id
       WHERE r.orden_id <> $1 AND r.sku = ANY($2) AND o.estado = ANY($3) AND o.ventas_registrado_en IS NULL
       GROUP BY r.sku`, [o.id, skus, h.ESTADOS_ACTIVOS]) : [];
-  // Si el mismo SKU va en dos líneas de esta orden, la segunda cuenta lo que ya tomó la primera
-  const usado = new Map();
+  const usado = new Map();   // si el mismo SKU va en dos líneas de esta orden, la segunda cuenta lo que ya tomó la primera
+  const libreDe = (sku) => {
+    const rv = reservas.find((x) => x.sku === sku);
+    return Math.max((stockDe.get(sku) || 0) - (rv ? rv.n : 0) - (usado.get(sku) || 0), 0);
+  };
   for (const l of conStock) {
     const cant = Number(l.cantidad) || 0;
-    if (!l.sku) { res.porLinea.set(l.id, { situacion: res.errorStock ? 'sin_dato' : 'no_en_kuranko', falta: cant }); continue; }
-    if (res.errorStock || !stockDe.has(l.sku)) { res.porLinea.set(l.id, { situacion: 'sin_dato', falta: 0 }); continue; }
-    const rv = reservas.find((x) => x.sku === l.sku);
-    const libre = Math.max(stockDe.get(l.sku) - (rv ? rv.n : 0) - (usado.get(l.sku) || 0), 0);
+    if (res.errorStock) { res.porLinea.set(l.id, { situacion: 'sin_dato', falta: 0 }); continue; }
+    // Pieza del catálogo: se usa el producto (EMC o Black Bearing) que tenga stock libre; si la línea ya tenía uno que alcanza, se queda
+    if (l.repuesto_id) {
+      const prods = porPieza.get(l.repuesto_id) || [];
+      if (!prods.length) { res.porLinea.set(l.id, { situacion: 'no_en_kuranko', falta: cant }); continue; }
+      const actual = prods.find((p) => p.sku === l.sku);
+      const elegido = (actual && libreDe(actual.sku) >= cant) ? actual
+        : prods.find((p) => libreDe(p.sku) >= cant) || actual || prods.slice().sort((a, b) => libreDe(b.sku) - libreDe(a.sku))[0];
+      if (elegido.sku !== l.sku) {
+        await db.query(`UPDATE orden_repuestos SET sku = $2, nombre = $3, origen = 'stock',
+                          precio_unit = CASE WHEN incluido THEN 0 WHEN precio_unit = 0 OR $5::boolean THEN $4 ELSE precio_unit END WHERE id = $1`,
+        [l.id, elegido.sku, elegido.nombre, Number(elegido.precio) || 0, !!(actual && Number(l.precio_unit) === Number(actual.precio))]);
+        l.sku = elegido.sku;
+        l.nombre = elegido.nombre;
+      }
+    }
+    if (!l.sku || !stockDe.has(l.sku)) { res.porLinea.set(l.id, { situacion: l.sku ? 'sin_dato' : 'no_en_kuranko', falta: l.sku ? 0 : cant }); continue; }
+    const libre = libreDe(l.sku);
     usado.set(l.sku, (usado.get(l.sku) || 0) + cant);
     const falta = Math.max(cant - libre, 0);
+    const rv = reservas.find((x) => x.sku === l.sku);
+    const otros = l.repuesto_id ? (porPieza.get(l.repuesto_id) || []).filter((p) => p.sku !== l.sku).map((p) => ({ sku: p.sku, libre: libreDe(p.sku) })) : [];
     res.porLinea.set(l.id, {
-      situacion: falta ? 'falta' : 'en_stock', falta, disponible: stockDe.get(l.sku),
+      situacion: falta ? 'falta' : 'en_stock', falta, disponible: stockDe.get(l.sku), otros,
       reservado: rv ? rv.n : 0, reservadoOrdenes: rv ? rv.ordenes.split(',') : [],
     });
   }
@@ -157,6 +169,8 @@ async function listaCompra(o, est, conPrecios) {
     const emc = (codigos[l.repuesto_id] || []).find((c) => c.fuente === FUENTE_SKU);
     const partes = [`${h.cantidad(e.falta)} × ${l.nombre}`];
     if (emc && !l.nombre.includes(emc.codigo)) partes.push(emc.codigo);
+    const bb = (codigos[l.repuesto_id] || []).find((c) => c.fuente === 'Black Bearing');
+    if (bb && !l.nombre.includes(bb.codigo)) partes.push(`Black Bearing ${bb.codigo}`);
     if (l.sku) partes.push(`SKU ${l.sku}`);
     if (f && f.generico) partes.push(f.generico);
     if (f && f.medidas) partes.push(`${f.medidas} mm`);
