@@ -37,10 +37,12 @@
               <% if (s.tipo === 'paquete') { %> · <%= s.n_trabajos %> trabajo<%= s.n_trabajos === 1 ? '' : 's' %><% } %>
               <% if (s.n_items) { %> · <%= s.n_items %> repuesto<%= s.n_items === 1 ? '' : 's' %><% } %>
               <% if (s.en_paquetes) { %> · en <%= s.en_paquetes %><% } %>
+              <% if (s.incluye_repuestos) { %> · incluye repuestos<% } %>
             </div>
           </a>
           <div class="t-der item-valor">
             <b><%= s.precio !== null ? h.dinero(s.precio) : (s.tipo === 'paquete' ? 'Según trabajos' : h.dinero((hrs || 0) * tarifa)) %></b>
+            <% if (s.incluye_repuestos) { %><div class="muted small">estándar · varía por motor</div><% } %>
             <div class="muted small"><%= hrs ? h.horas(hrs) : '' %></div>
           </div>
           <div class="item-acciones">

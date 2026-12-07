@@ -186,7 +186,7 @@
             <div class="linea"><div class="linea-desc"><%= s.descripcion %><% if (s.tarifa_hora !== null && s.horas) { %> <span class="muted">· <%= h.horas(s.horas) %></span><% } %></div><div class="linea-valor"><%= h.dinero(s.cantidad * s.precio_unit) %></div></div>
           <% }) %>
           <% o.repuestos.forEach(r => { %>
-            <div class="linea"><div class="linea-desc"><%= r.nombre %> <span class="muted">× <%= h.cantidad(r.cantidad) %></span></div><div class="linea-valor"><%= h.dinero(r.cantidad * r.precio_unit) %></div></div>
+            <div class="linea"><div class="linea-desc"><%= r.nombre %> <span class="muted">× <%= h.cantidad(r.cantidad) %></span></div><div class="linea-valor"><%= r.incluido ? 'Incluido' : h.dinero(r.cantidad * r.precio_unit) %></div></div>
           <% }) %>
           <% if (credito) { %>
             <div class="linea linea-credito"><div class="linea-desc">Diagnóstico descontado</div><div class="linea-valor txt-verde">− <%= h.dinero(-credito.precio_unit) %></div></div>

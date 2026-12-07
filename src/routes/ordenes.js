@@ -221,7 +221,8 @@ router.get('/ordenes/:id', async (req, res) => {
     db.many(`SELECT s.*, (SELECT count(*)::int FROM catalogo_items i WHERE i.servicio_id = s.id) AS n_items,
                (SELECT count(*)::int FROM paquete_trabajos pt WHERE pt.paquete_id = s.id) AS n_trabajos,
                (SELECT sum(t.horas) FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id WHERE pt.paquete_id = s.id) AS horas_paquete
-             FROM catalogo_servicios s WHERE s.activo AND (s.tipo_equipo IS NULL OR s.tipo_equipo = $1)
+             FROM catalogo_servicios s WHERE s.activo AND (s.tipo_equipo IS NULL OR s.tipo_equipo = $1
+                                                          OR ($1 = 'motor' AND s.tipo_equipo = 'ebike'))  -- un motor de e-bike suelto usa los servicios de e-bike
              ORDER BY s.tipo DESC, s.orden, s.nombre`, [o.equipo_tipo]),
     mecanicos(),
     config.tarifaPara(o.equipo_tipo),
@@ -236,9 +237,11 @@ router.get('/ordenes/:id', async (req, res) => {
     WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [o.cliente_id]);
   const ultInf = await db.one('SELECT firma FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
   const informeDesactualizado = !!(ultInf && ultInf.firma && ultInf.firma !== require('../informe').firma(o));
-  const piezasMotor = await PiezasOrden.analizar(o).catch((e) => ({ estado: 'error', mensaje: e.message }));
-  const listaCompra = piezasMotor.estado === 'ok' ? PiezasOrden.listaCompra(piezasMotor, req.session.user.rol === 'admin') : '';
-  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente, informeDesactualizado, piezasMotor, listaCompra, Rep: require('../repuestos') });
+  for (const c of sugeridos) c.precioMotor = (await Ordenes.valorParaOrden(c, await Ordenes.trabajosDe(c), o)).precio;
+  // Estado de stock de cada repuesto, versiones de cada servicio y lo que falta comprar
+  const repEstado = await PiezasOrden.estado(o).catch((e) => ({ errorStock: e.message, porLinea: new Map(), versiones: new Map() }));
+  const listaCompra = await PiezasOrden.listaCompra(o, repEstado, req.session.user.rol === 'admin').catch(() => '');
+  res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente, informeDesactualizado, repEstado, listaCompra, Rep: require('../repuestos') });
 });
 
 router.post('/ordenes/:id/estado', async (req, res) => {
@@ -373,7 +376,7 @@ router.post('/ordenes/:id/servicios/:sid/precio-catalogo', async (req, res) => {
   if (linea && linea.catalogo_id && !linea.es_credito) {
     const cat = await db.one('SELECT * FROM catalogo_servicios WHERE id = $1', [linea.catalogo_id]);
     if (cat) {
-      const v = await Ordenes.valorCatalogo(cat, await Ordenes.trabajosDe(cat), o.equipo_tipo);
+      const v = await Ordenes.valorParaOrden(cat, await Ordenes.trabajosDe(cat), o);
       await db.query('UPDATE orden_servicios SET horas = $3, tarifa_hora = $4, precio_unit = $5, cantidad = 1 WHERE id = $1 AND orden_id = $2',
         [linea.id, o.id, v.horas, v.tarifa, v.precio]);
       await Ordenes.actualizarCreditoDiagnostico(o.id);
@@ -430,53 +433,20 @@ router.post('/ordenes/:id/servicios/:sid/eliminar', async (req, res) => {
 
 /* ---------- Repuestos (desde el stock del sistema de ventas) ---------- */
 
-/* ---------- Piezas del motor (despiece del modelo + stock de Kuranko por código EMC) ---------- */
-
-router.post('/ordenes/:id/piezas-motor', async (req, res) => {
+/* ---------- Versión del servicio (Overhaul / Overhaul v2…): cambia las piezas que entraron con el paquete ---------- */
+router.post('/ordenes/:id/servicios/:sid/version', async (req, res) => {
   const o = await cargar(req, res);
   if (!o) return;
-  const elegidas = [];
-  for (const [k, v] of Object.entries(req.body)) {
-    const m = /^pieza_(\d+)$/.exec(k);
-    if (m && v) elegidas.push([parseInt(m[1], 10), Math.max(num(req.body[`cant_${m[1]}`], 1), 0.01)]);
-  }
-  await db.tx(async (c) => {
-    await c.query('DELETE FROM orden_piezas_motor WHERE orden_id = $1', [o.id]);
-    for (const [rid, cant] of elegidas) {
-      await c.query(`INSERT INTO orden_piezas_motor (orden_id, repuesto_id, cantidad, creado_por)
-                     SELECT $1, id, $3, $4 FROM repuestos WHERE id = $2`, [o.id, rid, cant, req.session.user.id]);
-    }
-  });
-  await Ordenes.tocar(o.id);
-  req.flash('ok', elegidas.length ? `${elegidas.length} pieza${elegidas.length === 1 ? '' : 's'} del motor guardada${elegidas.length === 1 ? '' : 's'}.` : 'Se quitaron las piezas del motor.');
-  res.redirect(`/ordenes/${o.id}#piezas-motor`);
-});
-
-// Pasa a "Repuestos" de la orden las piezas elegidas que hay en stock (con el SKU y precio de Kuranko)
-router.post('/ordenes/:id/piezas-motor/cargar', async (req, res) => {
-  const o = await cargar(req, res);
-  if (!o) return;
-  const a = await PiezasOrden.analizar(o);
-  let n = 0;
-  if (a.estado === 'ok') {
-    for (const p of a.piezas.filter((x) => x.situacion === 'en_stock' && x.cargada < x.cantidad)) {
-      const cant = p.cantidad - p.cargada;
-      const prod = p.productos.find((x) => (x.stock || 0) >= cant) || p.productos[0];
-      if (!prod) continue;
-      const existente = await db.one('SELECT id FROM orden_repuestos WHERE orden_id = $1 AND sku = $2 AND orden_servicio_id IS NULL', [o.id, prod.sku]);
-      if (existente) await db.query('UPDATE orden_repuestos SET cantidad = cantidad + $2 WHERE id = $1', [existente.id, cant]);
-      else {
-        await db.query(`INSERT INTO orden_repuestos (orden_id, sku, nombre, cantidad, precio_unit, origen, creado_por)
-                        VALUES ($1,$2,$3,$4,$5,'stock',$6)`, [o.id, prod.sku, prod.nombre, cant, prod.precio || 0, req.session.user.id]);
-      }
-      n++;
+  const linea = o.servicios.find((x) => x.id === (parseInt(req.params.sid, 10) || 0));
+  const servicioId = parseInt(req.body.despiece_servicio_id, 10) || 0;
+  if (linea && linea.catalogo_id && servicioId && servicioId !== linea.despiece_servicio_id) {
+    const r = await PiezasOrden.cambiarVersion(o, linea, servicioId, req.session.user.id);
+    if (r) {
+      await Ordenes.tocar(o.id);
+      await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
+      req.flash('ok', `Ahora usa las ${r.n} piezas de «${r.servicio.nombre}».`);
     }
   }
-  if (n) {
-    await Ordenes.tocar(o.id);
-    await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
-    req.flash('ok', `${n} pieza${n === 1 ? '' : 's'} cargada${n === 1 ? '' : 's'} en Repuestos con el SKU y precio de Kuranko.`);
-  } else req.flash('aviso', 'No había piezas en stock por cargar.');
   res.redirect(`/ordenes/${o.id}#repuestos`);
 });
 
@@ -534,7 +504,8 @@ router.post('/ordenes/:id/repuestos/:rid', async (req, res) => {
   const o = await cargar(req, res);
   if (!o) return;
   await db.query(
-    'UPDATE orden_repuestos SET cantidad = $3, precio_unit = $4 WHERE id = $1 AND orden_id = $2',
+    // Si a una pieza incluida en el paquete le pones precio, deja de estar incluida (se cobra aparte)
+    'UPDATE orden_repuestos SET cantidad = $3, precio_unit = $4, incluido = incluido AND COALESCE($4, 0) = 0 WHERE id = $1 AND orden_id = $2',
     [req.params.rid, o.id, Math.max(num(req.body.cantidad, 1), 0.01), num(req.body.precio_unit)]);
   await Ordenes.tocar(o.id);
   await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);

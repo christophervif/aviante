@@ -96,7 +96,8 @@ async function cargarDetalle(o) {
              WHERE p.orden_id = $1 ORDER BY p.orden_servicio_id, p.posicion, p.id`, [o.id]),
     o.motor_id ? db.one(`SELECT mt.id, mt.serial, mt.cliente_id, (mt.foto IS NOT NULL) AS tiene_foto, mt.foto_ancho, mt.foto_alto,
                                 ma.nombre AS marca, mo.nombre AS modelo, mo.id AS modelo_id, mo.nota AS modelo_nota,
-                                mo.preventivo_id, mo.overhaul_id, mo.upgrade_id
+                                mo.preventivo_id, mo.overhaul_id, mo.upgrade_id, mo.despiece_id,
+                                mo.precio_mantenimiento, mo.precio_upgrade, mo.precio_overhaul
                          FROM motores mt JOIN motor_marcas ma ON ma.id = mt.marca_id
                          LEFT JOIN motor_modelos mo ON mo.id = mt.modelo_id WHERE mt.id = $1`, [o.motor_id]) : null,
   ]);
@@ -120,7 +121,7 @@ async function cargarDetalle(o) {
     try {
       const cat = await db.one('SELECT * FROM catalogo_servicios WHERE id = $1', [sv.catalogo_id]);
       if (!cat) continue;
-      const v = await valorCatalogo(cat, await trabajosDe(cat), o.equipo_tipo);
+      const v = await valorParaOrden(cat, await trabajosDe(cat), o);
       const actual = sv.cantidad * sv.precio_unit;
       if (Math.abs(v.precio - actual) > 0.009) sv.precio_catalogo = v.precio;
     } catch (e) { /* sin aviso */ }
@@ -202,22 +203,49 @@ async function valorCatalogo(cat, trabajos, tipoEquipo) {
   return { horas, tarifa, precio: (horas || 0) * tarifa };  // por horas
 }
 
+// Precio para la orden: si el modelo del motor tiene precio propio para ese paquete (Marcas y modelos), manda ese
+async function valorParaOrden(cat, trabajos, orden) {
+  const v = await valorCatalogo(cat, trabajos, orden.equipo_tipo);
+  const m = orden.motor;
+  const sv = m && PiezasOrden().servicioDeCatalogo(cat, m);
+  if (!sv) return v;
+  const asignado = cat.id === { mantenimiento: m.preventivo_id, upgrade: m.upgrade_id, overhaul: m.overhaul_id }[sv];
+  const propio = asignado ? m[`precio_${sv}`] : null;
+  const r = propio !== null && propio !== undefined ? { ...v, tarifa: null, precio: Number(propio), origen: 'modelo' } : { ...v };
+  // Con precio fijo, las horas son las que lo justifican en este motor: (precio − piezas puestas en Perú) ÷ tarifa
+  const fijo = (propio !== null && propio !== undefined) || (cat.precio !== null && cat.precio !== undefined);
+  if (fijo && m.despiece_id) {
+    const { mapa } = await Motores().costosServicios();
+    const c = mapa.get(`${m.despiece_id}:${sv}`);
+    if (c) {
+      const hrs = Motores().horasQueJustifican(r.precio, c.piezas, await config.tarifaPara('ebike'));
+      if (hrs !== null) { r.escala = v.horas ? hrs / v.horas : null; r.horas = hrs; }
+    }
+  }
+  return r;
+}
+const Motores = () => require('./motores');
+const PiezasOrden = () => require('./piezas-orden');
+
 // Agrega un trabajo o paquete del catálogo a la orden: su línea, sus pasos y sus repuestos
 async function agregarServicioCatalogo(orden, catalogoId, usuarioId) {
   const cat = await db.one('SELECT * FROM catalogo_servicios WHERE id = $1', [catalogoId]);
   if (!cat) return { avisos: ['Ese servicio no existe en el catálogo.'] };
   const trabajos = await trabajosDe(cat);
-  const v = await valorCatalogo(cat, trabajos, orden.equipo_tipo);
+  const v = await valorParaOrden(cat, trabajos, orden);
+  // Mantenimiento / Upgrade / Overhaul: la línea lleva el motor y entran las piezas de ese servicio según su despiece
+  const sv = orden.motor ? PiezasOrden().servicioDeCatalogo(cat, orden.motor) : null;
+  const descripcion = sv ? `${cat.nombre} · ${orden.motor.marca} ${orden.motor.modelo || ''}`.trim() : cat.nombre;
   const linea = await db.one(
     `INSERT INTO orden_servicios (orden_id, catalogo_id, descripcion, categoria, horas, tarifa_hora, cantidad, precio_unit)
      VALUES ($1,$2,$3,$4,$5,$6,1,$7) RETURNING id`,
-    [orden.id, cat.id, cat.nombre, cat.categoria, v.horas, v.tarifa, v.precio]);
+    [orden.id, cat.id, descripcion, cat.categoria, v.horas, v.tarifa, v.precio]);
 
   let pos = 0;
   for (const t of trabajos) {
     await db.query(
       'INSERT INTO orden_pasos (orden_id, orden_servicio_id, descripcion, horas, posicion) VALUES ($1,$2,$3,$4,$5)',
-      [orden.id, linea.id, t.nombre, t.horas, pos++]);
+      [orden.id, linea.id, t.nombre, v.escala && t.horas ? Math.round(t.horas * v.escala * 20) / 20 : t.horas, pos++]);
   }
 
   const avisos = [];
@@ -244,6 +272,18 @@ async function agregarServicioCatalogo(orden, catalogoId, usuarioId) {
       `INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [orden.id, linea.id, it.sku, nombre, it.cantidad, precioU, origen, usuarioId]);
+  }
+  if (sv) {
+    const { servicios, despieceId } = await PiezasOrden().serviciosDelMotor(orden.motor);
+    const version = servicios.find((x) => x.tipo === sv);
+    if (version) {
+      const n = await PiezasOrden().agregarPiezas(orden, linea.id, version, { incluido: cat.incluye_repuestos, usuarioId });
+      if (n) avisos.push(`Se agregaron ${n} piezas del ${version.nombre.toLowerCase()} de este motor${cat.incluye_repuestos ? ' (incluidas en el precio)' : ''}.`);
+    } else if (!despieceId) {
+      avisos.push('Este motor aún no tiene lista de piezas (despiece): solo se agregó la mano de obra.');
+    } else {
+      avisos.push(`El despiece de este motor no tiene un servicio de ${PiezasOrden().SERV[sv].toLowerCase()}: agrega las piezas a mano.`);
+    }
   }
   await actualizarCreditoDiagnostico(orden.id);
   return { avisos: [...new Set(avisos)], lineaId: linea.id };
@@ -303,6 +343,6 @@ async function quitarAprobacion(ordenId, usuarioId) {
 
 module.exports = {
   estadoRecepcion,
-  valorCatalogo, trabajosDe,
+  valorCatalogo, valorParaOrden, trabajosDe,
   agregarServicioCatalogo, actualizarCreditoDiagnostico, aprobar, rechazar, quitarAprobacion,
   trabajosDe, repuestosDe, valorCatalogo, escenarios, obtener, obtenerPorToken, nota, tocar, invalidarRegistroVentas, calcularTotales, SELECT_ORDEN };

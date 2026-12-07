@@ -129,6 +129,8 @@
           </select>
         </label>
         <label>Precio fijo <span class="muted small">(vacío = suma de trabajos)</span><input type="number" name="precio" value="<%= s.precio ?? '' %>" min="0" step="any" inputmode="decimal"></label>
+        <label class="check"><input type="checkbox" name="incluye_repuestos" value="1" <%= s.incluye_repuestos ? 'checked' : '' %>> Incluye repuestos <span class="muted small">(las piezas del servicio entran a la orden a S/ 0, solo para el stock)</span></label>
+        <p class="muted small">El precio de cada motor se puede cambiar en <a href="/config/motores">Marcas y modelos</a>.</p>
         <label>Descripción <span class="muted small">(motores, tiempos…)</span><textarea name="descripcion" rows="3"><%= s.descripcion || '' %></textarea></label>
         <div class="fila-entre">
           <label class="check"><input type="checkbox" name="activo" value="1" <%= s.activo ? 'checked' : '' %>> Visible</label>

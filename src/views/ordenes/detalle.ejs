@@ -82,7 +82,7 @@
           <% sugeridos.forEach(c => { %>
             <form method="post" action="/ordenes/<%= o.id %>/servicios" class="inline">
               <input type="hidden" name="catalogo_id" value="<%= c.id %>">
-              <button class="btn btn-sm btn-sugerido" type="submit">+ <%= c.nombre %><%= c.precio !== null && c.precio !== undefined ? ' · ' + h.dinero(c.precio) : '' %></button>
+              <button class="btn btn-sm btn-sugerido" type="submit">+ <%= c.nombre %> · <%= h.dinero(c.precioMotor) %></button>
             </form>
           <% }) %>
           <% if (!o.motor.overhaul_id) { %><span class="small muted">Overhaul: a cotizar</span><% } %>
@@ -190,13 +190,33 @@
     <!-- Repuestos -->
     <section class="card" id="repuestos">
       <div class="card-h"><h2>Repuestos</h2><span class="muted"><%= h.dinero(o.totales.repuestos) %></span></div>
+      <% const RE = repEstado; %>
+      <% if (RE.errorStock) { %><p class="flash flash-aviso small">No se pudo leer el stock de Kuranko (<%= RE.errorStock %>).</p><% } %>
+      <% if (RE.sinDespiece) { %><p class="muted small">Este motor aún no tiene lista de piezas (despiece): agrega los repuestos a mano.</p><% } %>
+      <% o.servicios.filter(s => RE.versiones.has(s.id)).forEach(s => { const vv = RE.versiones.get(s.id); if (vv.opciones.length < 2) return; %>
+        <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>/version" class="rep-version">
+          <span class="small"><b><%= s.descripcion %></b> · versión:</span>
+          <% vv.opciones.forEach(op => { %>
+            <button class="btn btn-sm <%= op.id === vv.actual ? 'btn-accent' : 'btn-ghost' %>" type="submit" name="despiece_servicio_id" value="<%= op.id %>" title="<%= op.basado_en || '' %>" <%= op.id === vv.actual ? 'aria-pressed="true"' : '' %>><%= op.nombre %> (<%= op.n %>)</button>
+          <% }) %>
+        </form>
+      <% }) %>
       <% if (o.repuestos.length) { %>
         <div class="lineas">
-          <% o.repuestos.forEach(r => { %>
+          <% o.repuestos.forEach(r => { const est = RE.porLinea.get(r.id); %>
             <div class="linea linea-rep">
               <div class="linea-desc">
-                <div><%= r.nombre %></div>
-                <div class="muted small mono"><%= r.sku || 'sin SKU' %><%= r.origen === 'manual' ? ' · manual' : '' %><% const sv = r.orden_servicio_id && o.servicios.find(x => x.id === r.orden_servicio_id); if (sv) { %> · <span class="txt-verde"><%= sv.descripcion %></span><% } %></div>
+                <div><% if (r.repuesto_id) { %><a href="/repuestos/<%= r.repuesto_id %>"><%= r.nombre %></a><% } else { %><%= r.nombre %><% } %></div>
+                <div class="muted small mono"><%= r.sku || 'sin SKU' %><%= r.origen === 'manual' ? ' · manual' : '' %><% const sv = r.orden_servicio_id && o.servicios.find(x => x.id === r.orden_servicio_id); if (sv) { %> · <span class="txt-verde"><%= sv.descripcion %></span><% } %><% if (r.incluido) { %> · <b>incluido</b><% } %></div>
+                <% if (est) { %>
+                  <div class="small">
+                    <% if (est.situacion === 'en_stock') { %><span class="pill pill-verde">En stock</span>
+                    <% } else if (est.situacion === 'falta') { %><span class="pill pill-rojo">Falta comprar <%= h.cantidad(est.falta) %></span>
+                    <% } else if (est.situacion === 'no_en_kuranko') { %><span class="pill pill-ambar">No está en Kuranko</span> <span class="muted">crea el producto con el código EMC en el SKU</span>
+                    <% } else { %><span class="pill pill-gris">Sin dato de stock</span><% } %>
+                    <% if (est.reservado) { %><span class="muted"> · separadas en otras órdenes: <%= h.cantidad(est.reservado) %> (<% est.reservadoOrdenes.forEach((x, i) => { %><%= i ? ', ' : '' %><a href="/ordenes/<%= x %>"><%= h.numeroOrden(Number(x)) %></a><% }) %>)</span><% } %>
+                  </div>
+                <% } %>
               </div>
               <form method="post" action="/ordenes/<%= o.id %>/repuestos/<%= r.id %>" class="rep-edit">
                 <input type="number" name="cantidad" value="<%= r.cantidad %>" min="0.01" step="any" aria-label="Cantidad">
@@ -204,7 +224,7 @@
                 <input type="number" name="precio_unit" value="<%= r.precio_unit %>" min="0" step="any" aria-label="Precio unitario">
                 <button class="btn btn-sm" type="submit" title="Guardar">✓</button>
               </form>
-              <div class="linea-valor"><%= h.dinero(r.cantidad * r.precio_unit) %></div>
+              <div class="linea-valor"><%= r.incluido ? 'Incluido' : h.dinero(r.cantidad * r.precio_unit) %></div>
               <form method="post" action="/ordenes/<%= o.id %>/repuestos/<%= r.id %>/eliminar" data-confirmar="¿Quitar este repuesto?">
                 <button class="btn-x" title="Quitar" aria-label="Quitar">×</button>
               </form>
@@ -212,6 +232,15 @@
           <% }) %>
         </div>
       <% } %>
+
+      <% if (listaCompra) { %>
+        <details class="pm-compra mt-sm">
+          <summary><b>Lo que falta comprar</b></summary>
+          <div class="fila mt-sm"><button type="button" class="btn btn-sm btn-accent pm-copiar">Copiar</button></div>
+          <textarea class="pm-compra-texto mono small mt-sm" rows="<%= Math.min(16, listaCompra.split('\n').length + 1) %>" readonly><%= listaCompra %></textarea>
+        </details>
+      <% } %>
+      <script src="/static/repuestos.js?v=<%= v %>"></script>
 
       <%- include('../partials/stock-buscar', { accion: '/ordenes/' + o.id + '/repuestos', stockModo }) %>
 
@@ -230,95 +259,7 @@
       </details>
     </section>
 
-    <!-- Piezas del motor: despiece del modelo + stock en Kuranko por código EMC -->
-    <% const pm = piezasMotor; %>
-    <% if (pm && pm.estado !== 'sin_motor') { %>
-    <section class="card" id="piezas-motor">
-      <div class="card-h">
-        <h2>Piezas del motor</h2>
-        <% if (pm.estado === 'ok') { %><a class="small" href="/repuestos?despiece=<%= pm.despiece.id %>">Despiece <%= pm.despiece.nombre %> →</a><% } %>
-      </div>
-      <% if (pm.estado === 'sin_despiece') { %>
-        <p class="muted small">El modelo <b><%= o.motor.marca %> <%= o.motor.modelo || '' %></b> todavía no tiene despiece. <% if (user.rol === 'admin') { %>Asígnaselo en <a href="/config/motores">Marcas y modelos</a>.<% } %></p>
-      <% } else if (pm.estado === 'error') { %>
-        <p class="flash flash-error small">No se pudo armar la lista de piezas: <%= pm.mensaje %></p>
-      <% } else { %>
-        <% if (pm.errorStock) { %><p class="flash flash-aviso small">No se pudo leer el stock de Kuranko (<%= pm.errorStock %>). Las piezas se guardan igual.</p><% } %>
-        <% if (pm.resumen.elegidas) { %>
-          <div class="pm-resumen">
-            <span class="pill pill-verde"><%= pm.resumen.enStock %> en stock</span>
-            <span class="pill <%= pm.resumen.faltan ? 'pill-rojo' : 'pill-gris' %>"><%= pm.resumen.faltan %> falta<%= pm.resumen.faltan === 1 ? '' : 'n' %> comprar</span>
-            <% if (pm.resumen.porCargar) { %>
-              <form method="post" action="/ordenes/<%= o.id %>/piezas-motor/cargar" class="pm-cargar">
-                <button class="btn btn-sm btn-accent" type="submit"><%= pm.resumen.porCargar === 1 ? 'Cargar a Repuestos la que hay en stock' : 'Cargar a Repuestos las ' + pm.resumen.porCargar + ' que hay en stock' %></button>
-              </form>
-            <% } %>
-          </div>
-        <% } else { %>
-          <p class="muted small">Marca las piezas que vas a cambiar. El sistema busca en Kuranko el producto cuyo SKU tiene el código de eBike Motor Centre y te dice si hay stock o qué falta comprar.</p>
-        <% } %>
-        <form method="post" action="/ordenes/<%= o.id %>/piezas-motor" class="pm-form">
-          <% if (pm.propuestas.length) { %>
-            <p class="flash flash-aviso small">Marqué las <%= pm.propuestas.length %> piezas del servicio <b><%= pm.servicio.nombre %></b> de este motor. Revisa y pulsa <b>Guardar piezas</b> para confirmarlas.</p>
-          <% } else if (!pm.resumen.elegidas && !pm.tipo && pm.servicios.length) { %>
-            <p class="muted small">Cuando la orden tenga el paquete de mantenimiento, upgrade u overhaul, las piezas de ese servicio se marcan solas.</p>
-          <% } %>
-          <div class="pm-rapido">
-            <span class="muted small">Marcar:</span>
-            <% pm.servicios.forEach(sv => { %>
-              <button type="button" class="btn btn-sm <%= pm.servicio && pm.servicio.id === sv.id ? 'btn-accent' : 'btn-ghost' %>" data-pm-servicio="<%= sv.id %>" title="<%= sv.basado_en || '' %>"><%= sv.nombre %> (<%= sv.n %>)</button>
-            <% }) %>
-            <button type="button" class="btn btn-sm btn-ghost" data-pm-marcar="rodamientos">Todos los rodamientos</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-pm-marcar="todo">Todo</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-pm-marcar="nada">Nada</button>
-          </div>
-          <div class="tabla-wrap">
-            <table class="tabla pm-tabla">
-              <thead><tr><th><span class="sr">Cambiar</span></th><th>Pieza</th><th>Cant.</th><th>En Kuranko</th><th>Situación</th></tr></thead>
-              <tbody>
-                <% pm.piezas.forEach(p => { %>
-                  <% const prop = pm.propuestas.find(x => x.id === p.repuesto_id); const marcada = p.cantidad || prop; %>
-                  <tr class="<%= marcada ? 'pm-elegida' : '' %>">
-                    <td><input type="checkbox" name="pieza_<%= p.repuesto_id %>" value="1" <%= marcada ? 'checked' : '' %> data-tipo="<%= p.tipo %>" data-servicios="<%= JSON.stringify(Object.fromEntries(p.servicios.map(x => [x.id, x.cantidad]))) %>" data-en-motor="<%= p.enMotor %>" aria-label="Cambiar <%= p.nombre %>"></td>
-                    <td>
-                      <% if (p.posicion) { %><span class="rp-pos rp-pos-sm"><%= p.posicion %></span> <% } %><a href="/repuestos/<%= p.repuesto_id %>"><%= p.nombre %></a><% p.servicios.forEach(x => { %> <span class="pm-paq pm-paq-<%= x.tipo %>"><%= x.nombre %></span><% }) %>
-                      <div class="muted small"><% if (p.codigoEmc) { %><span class="mono"><%= p.codigoEmc.codigo %></span><% } else { %>sin código EMC<% } %><%= p.generico ? ' · ' + p.generico : '' %><%= p.medidas ? ' · ' + p.medidas + ' mm' : '' %></div>
-                    </td>
-                    <td data-label="Cant."><input type="number" name="cant_<%= p.repuesto_id %>" value="<%= p.cantidad || (prop && prop.cantidad) || p.enMotor %>" min="1" step="1" class="pm-cant" aria-label="Cantidad de <%= p.nombre %>"></td>
-                    <td data-label="En Kuranko" class="small">
-                      <% if (pm.errorStock) { %><span class="muted">—</span>
-                      <% } else if (!p.productos.length) { %><span class="muted">No está</span>
-                      <% } else { p.productos.forEach(pr => { %>
-                        <div><span class="mono"><%= pr.sku %></span> · <b><%= h.cantidad(pr.stock || 0) %></b></div>
-                      <% }) } %>
-                      <% if (p.reservado) { %><div class="muted">Separadas en otras órdenes: <%= h.cantidad(p.reservado) %> (<% p.reservadoOrdenes.forEach((x, i) => { %><%= i ? ', ' : '' %><a href="/ordenes/<%= x %>"><%= h.numeroOrden(Number(x)) %></a><% }) %>)</div><% } %>
-                    </td>
-                    <td data-label="Situación">
-                      <% if (p.situacion === 'en_stock') { %><span class="pill pill-verde">En stock</span>
-                      <% } else if (p.situacion === 'falta') { %><span class="pill pill-rojo">Falta comprar <%= h.cantidad(p.falta) %></span>
-                      <% } else if (p.situacion === 'no_en_kuranko') { %><span class="pill pill-rojo">Comprar <%= h.cantidad(p.falta) %></span><div class="muted small">No hay producto en Kuranko con este código</div>
-                      <% } else if (p.situacion === 'sin_dato') { %><span class="pill pill-gris">Sin dato</span>
-                      <% } else { %><span class="muted small">—</span><% } %>
-                      <% if (p.cantidad && p.cargada) { %><div class="small txt-verde">Cargada en Repuestos (<%= h.cantidad(p.cargada) %>)</div><% } %>
-                      <% if (p.cantidad && !Rep.seguro(p)) { %><div class="small txt-ambar">Medida sin confirmar</div><% } %>
-                    </td>
-                  </tr>
-                <% }) %>
-              </tbody>
-            </table>
-          </div>
-          <div class="mt-sm"><button class="btn btn-sm" type="submit">Guardar piezas</button></div>
-        </form>
-        <% if (listaCompra) { %>
-          <div class="pm-compra mt">
-            <div class="card-h"><h3>Lista de compra</h3><button type="button" class="btn btn-sm btn-accent pm-copiar">Copiar</button></div>
-            <textarea class="pm-compra-texto mono small" rows="<%= Math.min(16, listaCompra.split('\n').length + 1) %>" readonly><%= listaCompra %></textarea>
-          </div>
-        <% } %>
-        <script src="/static/repuestos.js?v=<%= v %>"></script>
-      <% } %>
-    </section>
-    <% } %>
+
 
     <!-- Fotos -->
     <section class="card" id="fotos">

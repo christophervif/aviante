@@ -900,3 +900,11 @@ td.sv-guardado { background: #e3f4ea; transition: background .3s; }
 .pm-paq-mantenimiento { background: #e3f4ea; color: #1f6b41; }
 .pm-paq-upgrade { background: #e4eefb; color: #1f4f8f; }
 .pm-paq-overhaul { background: #fbf0dc; color: #8a5a00; }
+.rep-version { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; padding: .5rem .6rem; margin-bottom: .6rem; background: var(--niebla, #F6F8FA); border-radius: 10px; }
+.mm-precios { grid-column: 1 / -1; display: grid; gap: .4rem; padding: .3rem 0 .6rem; }
+.mm-precio { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: .85rem; }
+.mm-precio input { width: 7.5rem; }
+.mm-ref { color: var(--gris, #6B7683); font-size: .8rem; }
+.mm-tc { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+.mm-tc input { width: 6rem; }
+.mm-just { color: var(--esmeralda-osc, #037A58); }

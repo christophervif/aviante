@@ -102,9 +102,10 @@ router.post('/catalogo/:id', async (req, res) => {
   const b = req.body;
   await db.query(
     `UPDATE catalogo_servicios SET nombre = COALESCE($2, nombre), categoria = $3, tipo_equipo = $4,
-       horas = $5, precio = $6, descripcion = $7, activo = $8 WHERE id = $1`,
+       horas = $5, precio = $6, descripcion = $7, activo = $8, incluye_repuestos = $9 WHERE id = $1`,
     [s.id, txt(b.nombre), categoriaValida(b.categoria), tipoONull(b.tipo_equipo),
-      s.tipo === 'paquete' ? null : numONull(b.horas), numONull(b.precio), txt(b.descripcion), b.activo === '1']);
+      s.tipo === 'paquete' ? null : numONull(b.horas), numONull(b.precio), txt(b.descripcion), b.activo === '1',
+      s.tipo === 'paquete' && b.incluye_repuestos === '1']);
   req.flash('ok', 'Guardado.');
   res.redirect(volver(s));
 });
@@ -134,8 +135,8 @@ router.post('/catalogo/:id/duplicar', async (req, res) => {
   if (!s) return;
   const nuevo = await db.tx(async (cx) => {
     const n = (await cx.query(
-      `INSERT INTO catalogo_servicios (nombre, categoria, tipo_equipo, horas, precio, descripcion, tipo, orden, activo)
-       SELECT nombre || ' (copia)', categoria, tipo_equipo, horas, precio, descripcion, tipo, orden + 1, activo
+      `INSERT INTO catalogo_servicios (nombre, categoria, tipo_equipo, horas, precio, descripcion, tipo, orden, activo, incluye_repuestos)
+       SELECT nombre || ' (copia)', categoria, tipo_equipo, horas, precio, descripcion, tipo, orden + 1, activo, incluye_repuestos
        FROM catalogo_servicios WHERE id = $1 RETURNING id`, [s.id])).rows[0].id;
     await cx.query(`INSERT INTO paquete_trabajos (paquete_id, trabajo_id, orden) SELECT $2, trabajo_id, orden FROM paquete_trabajos WHERE paquete_id = $1`, [s.id, n]);
     await cx.query(`INSERT INTO catalogo_items (servicio_id, sku, nombre, cantidad, precio_ref) SELECT $2, sku, nombre, cantidad, precio_ref FROM catalogo_items WHERE servicio_id = $1`, [s.id, n]);

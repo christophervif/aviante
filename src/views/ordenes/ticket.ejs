@@ -44,7 +44,7 @@
       <div class="t-linea"><span><%= s.descripcion %><%= s.tarifa_hora !== null && s.horas ? ' (' + h.horas(s.horas) + ')' : '' %></span><span><%= h.dinero(s.cantidad * s.precio_unit) %></span></div>
     <% }) %>
     <% o.repuestos.forEach(r => { %>
-      <div class="t-linea"><span><%= r.nombre %> x<%= h.cantidad(r.cantidad) %></span><span><%= h.dinero(r.cantidad * r.precio_unit) %></span></div>
+      <div class="t-linea"><span><%= r.nombre %> x<%= h.cantidad(r.cantidad) %></span><span><%= r.incluido ? 'Incluido' : h.dinero(r.cantidad * r.precio_unit) %></span></div>
     <% }) %>
     <div class="t-sep"></div>
     <% if (o.totales.descuento) { %><div class="t-linea"><span>Descuento</span><span>-<%= h.dinero(o.totales.descuento) %></span></div><% } %>

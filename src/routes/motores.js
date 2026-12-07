@@ -17,10 +17,14 @@ const idDe = (v) => {
   return Number.isInteger(n) ? n : null;
 };
 
+// Paquete con el precio propio del modelo, si tiene
+const conPrecio = (p, propio) => (p ? { ...p, precio: propio !== null && propio !== undefined ? propio : p.precio } : null);
+
 const SELECT_MOTOR = `
   SELECT mt.id, mt.serial, mt.marca_id, mt.modelo_id, mt.cliente_id, mt.equipo_id, mt.notas, mt.creado_en,
          (mt.foto IS NOT NULL) AS tiene_foto, mt.foto_ancho, mt.foto_alto,
          ma.nombre AS marca, mo.nombre AS modelo, mo.nota AS modelo_nota, mo.preventivo_id, mo.overhaul_id, mo.upgrade_id,
+         mo.precio_mantenimiento, mo.precio_upgrade, mo.precio_overhaul,
          c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, c.perfil AS cliente_perfil,
          (SELECT max(o.fecha_entrega) FROM ordenes o WHERE o.motor_id = mt.id AND o.estado = 'entregado') AS ultimo_servicio,
          (SELECT count(*)::int FROM ordenes o WHERE o.motor_id = mt.id) AS n_ordenes
@@ -99,9 +103,9 @@ router.get('/motores/:id', async (req, res) => {
   }
   res.render('motores/detalle', {
     m, propietarios, ordenes, proximo,
-    preventivo: sugeridos.find((x) => x.id === m.preventivo_id) || null,
-    overhaul: sugeridos.find((x) => x.id === m.overhaul_id) || null,
-    upgrade: sugeridos.find((x) => x.id === m.upgrade_id) || null,
+    preventivo: conPrecio(sugeridos.find((x) => x.id === m.preventivo_id), m.precio_mantenimiento),
+    overhaul: conPrecio(sugeridos.find((x) => x.id === m.overhaul_id), m.precio_overhaul),
+    upgrade: conPrecio(sugeridos.find((x) => x.id === m.upgrade_id), m.precio_upgrade),
     marcas: await M.marcasConModelos(false),
   });
 });
@@ -220,14 +224,20 @@ router.post('/api/motores/modelos', async (req, res) => {
 /* ---------- Marcas y modelos (admin) ---------- */
 
 router.get('/config/motores', requireAdmin, async (req, res) => {
-  const [marcas, paquetes, usados, despieces] = await Promise.all([
+  const [marcas, paquetes, usados, despieces, refs, tc] = await Promise.all([
     M.marcasConModelos(false),
-    db.many(`SELECT id, nombre, precio, categoria FROM catalogo_servicios WHERE tipo = 'paquete' ORDER BY orden, nombre`),
+    db.many(`SELECT id, nombre, precio, categoria, activo FROM catalogo_servicios WHERE tipo = 'paquete' ORDER BY activo DESC, orden, nombre`),
     db.many('SELECT modelo_id, count(*)::int AS n FROM motores WHERE modelo_id IS NOT NULL GROUP BY modelo_id'),
     db.many('SELECT id, nombre FROM despieces ORDER BY nombre'),
+    db.many('SELECT * FROM motor_modelo_referencias ORDER BY servicio, fuente, id'),
+    M.tiposCambio(),
   ]);
+  const [costos, tarifa] = await Promise.all([M.costosServicios(), require('../config').tarifaPara('ebike')]);
   const uso = Object.fromEntries(usados.map((u) => [u.modelo_id, u.n]));
-  res.render('motores/config', { marcas, paquetes, uso, despieces });
+  res.render('motores/config', {
+    marcas, paquetes, uso, despieces, refs, tc, enSoles: (p, mon) => M.enSoles(p, mon, tc),
+    costos: costos.mapa, factor: costos.factor, tarifa, horasQueJustifican: M.horasQueJustifican,
+  });
 });
 
 router.post('/config/motores/marcas', requireAdmin, async (req, res) => {
@@ -264,6 +274,42 @@ router.post('/config/motores/modelos', requireAdmin, async (req, res) => {
   res.redirect(`/config/motores#marca-${marcaId}`);
 });
 
+// Precio propio de un modelo: vacío = el estándar del paquete
+const precioDe = (v) => {
+  const n = parseFloat(String(v ?? '').replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+};
+
+// Tipos de cambio para ver las referencias en soles
+router.post('/config/motores/tipos-cambio', requireAdmin, async (req, res) => {
+  for (const k of ['tc_pen_usd', 'tc_clp_usd', 'tc_usd_gbp', 'tc_usd_eur', 'factor_repuestos']) {
+    const n = precioDe(req.body[k]);
+    if (n) await db.query('INSERT INTO ajustes (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor', [k, String(n)]);
+  }
+  req.flash('ok', 'Tipos de cambio guardados.');
+  res.redirect('/config/motores#tipos-cambio');
+});
+
+// Precios de referencia de otros talleres (Racebike, eBike Motor Centre…) por modelo y servicio
+router.post('/config/motores/modelos/:id/referencias', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const b = req.body;
+  const mo = await db.one('SELECT marca_id FROM motor_modelos WHERE id = $1', [id]);
+  const precio = precioDe(b.precio);
+  if (mo && precio && txt(b.fuente) && ['mantenimiento', 'upgrade', 'overhaul'].includes(b.servicio)) {
+    await db.query(`INSERT INTO motor_modelo_referencias (modelo_id, servicio, fuente, precio, moneda, nota)
+                    VALUES ($1,$2,$3,$4,$5,$6)`,
+    [id, b.servicio, txt(b.fuente).slice(0, 80), precio, ['PEN', 'USD', 'CLP', 'GBP', 'EUR'].includes(b.moneda) ? b.moneda : 'PEN', txt(b.nota)]);
+    req.flash('ok', 'Referencia agregada.');
+  }
+  res.redirect(`/config/motores#modelo-${id}`);
+});
+
+router.post('/config/motores/referencias/:rid/eliminar', requireAdmin, async (req, res) => {
+  const r = await db.one('DELETE FROM motor_modelo_referencias WHERE id = $1 RETURNING modelo_id', [idDe(req.params.rid) || 0]);
+  res.redirect(r ? `/config/motores#modelo-${r.modelo_id}` : '/config/motores');
+});
+
 router.post('/config/motores/modelos/:id', requireAdmin, async (req, res) => {
   const id = idDe(req.params.id) || 0;
   const b = req.body;
@@ -282,9 +328,14 @@ router.post('/config/motores/modelos/:id', requireAdmin, async (req, res) => {
     try {
       await db.query(`UPDATE motor_modelos SET nombre = COALESCE($2, nombre), preventivo_id = $3, overhaul_id = $4,
                         nota = $5, activo = $6, despiece_id = CASE WHEN $7 THEN $8::int ELSE despiece_id END,
-                        upgrade_id = CASE WHEN $9 THEN $10::int ELSE upgrade_id END WHERE id = $1`,
+                        upgrade_id = CASE WHEN $9 THEN $10::int ELSE upgrade_id END,
+                        precio_mantenimiento = CASE WHEN $11 THEN $12::numeric ELSE precio_mantenimiento END,
+                        precio_upgrade = CASE WHEN $13 THEN $14::numeric ELSE precio_upgrade END,
+                        precio_overhaul = CASE WHEN $15 THEN $16::numeric ELSE precio_overhaul END WHERE id = $1`,
       [id, txt(b.nombre), idDe(b.preventivo_id), idDe(b.overhaul_id), txt(b.nota), b.activo === '1', 'despiece_id' in b, idDe(b.despiece_id),
-        'upgrade_id' in b, idDe(b.upgrade_id)]);
+        'upgrade_id' in b, idDe(b.upgrade_id),
+        'precio_mantenimiento' in b, precioDe(b.precio_mantenimiento), 'precio_upgrade' in b, precioDe(b.precio_upgrade),
+        'precio_overhaul' in b, precioDe(b.precio_overhaul)]);
       req.flash('ok', 'Modelo actualizado.');
     } catch (e) { req.flash('error', 'Ya existe un modelo con ese nombre en la marca.'); }
   }

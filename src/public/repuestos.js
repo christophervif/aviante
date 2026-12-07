@@ -118,13 +118,6 @@
     pintar();
   }));
   checks.forEach((c) => c.addEventListener('change', pintar));
-  const copiar = document.querySelector('.pm-copiar');
-  const texto = document.querySelector('.pm-compra-texto');
-  if (copiar && texto) copiar.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(texto.value); } catch (e) { texto.select(); document.execCommand('copy'); }
-    copiar.textContent = 'Copiado ✓';
-    setTimeout(() => { copiar.textContent = 'Copiar'; }, 1800);
-  });
 })();
 
 // Foto del despiece: marcas que llevan a cada pieza; el admin las agrega tocando la foto y las mueve arrastrando
@@ -249,4 +242,16 @@
     }
     c.disabled = false;
   }));
+})();
+
+// Orden: copiar la lista de lo que falta comprar
+(function () {
+  const copiar = document.querySelector('.pm-copiar');
+  const texto = document.querySelector('.pm-compra-texto');
+  if (!copiar || !texto) return;
+  copiar.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(texto.value); } catch (e) { texto.select(); document.execCommand('copy'); }
+    copiar.textContent = 'Copiado ✓';
+    setTimeout(() => { copiar.textContent = 'Copiar'; }, 1800);
+  });
 })();
