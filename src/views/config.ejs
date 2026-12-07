@@ -34,6 +34,7 @@
     </div>
     <% if (nube.errores && nube.ultimoError) { %><p class="small txt-rojo">Último error: <%= nube.ultimoError %></p><% } %>
     <div class="fila mt">
+      <% if (nube.errores) { %><form method="post" action="/config/nube/reintentar" class="inline"><button class="btn btn-sm btn-accent" type="submit">Reintentar los que fallaron</button></form><% } %>
       <form method="post" action="/config/nube/copiar-todo" class="inline"><button class="btn btn-sm" type="submit">Copiar todo lo existente</button></form>
       <a class="btn btn-sm btn-ghost" href="/config/nube/onedrive/conectar">Reconectar</a>
       <form method="post" action="/config/nube/desconectar" class="inline" data-confirmar="¿Desconectar OneDrive? Lo ya copiado se queda en tu OneDrive."><button class="btn btn-sm btn-ghost" type="submit">Desconectar</button></form>

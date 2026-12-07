@@ -139,7 +139,19 @@ async function encolarTodo() {
 
 /* ---------- Armado de archivos ---------- */
 
-const limpiar = (s) => String(s || '').replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+// Nombre válido para OneDrive: sin caracteres prohibidos y sin punto ni espacio al inicio o al final
+// (ej. "E-BIKE CUSCO S.A.C." → "E-BIKE CUSCO S.A.C"), que OneDrive rechaza.
+const RESERVADOS = /^(con|prn|aux|nul|com\d|lpt\d|desktop\.ini)$/i;
+const limpiar = (s) => {
+  let n = String(s || '')
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202f\u2060\ufeff]/g, '')
+    .replace(/[\\/:*?"<>|#%]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 80)
+    .replace(/^[\s.~]+|[\s.]+$/g, '');
+  if (!n || RESERVADOS.test(n)) n = `_${n || 'sin nombre'}`;
+  return n;
+};
 
 async function carpetaOrden(ordenId) {
   const o = await db.one(`SELECT o.id, o.fecha_ingreso, c.nombre FROM ordenes o JOIN clientes c ON c.id = o.cliente_id WHERE o.id = $1`, [ordenId]);
@@ -259,7 +271,14 @@ async function procesar() {
   }
 }
 
+// Vuelve a intentar los archivos que fallaron (al arrancar, tras cada actualización del portal, y con el botón de Ajustes)
+async function reintentarErrores() {
+  const r = await db.query(`UPDATE nube_cola SET estado = 'pendiente', intentos = 0, actualizado_en = now() WHERE estado = 'error'`);
+  return r.rowCount || 0;
+}
+
 function iniciar() {
+  setTimeout(() => { reintentarErrores().catch(() => {}); }, 15000).unref();
   setInterval(() => { procesar().catch(() => {}); }, 20000).unref();
 }
 
@@ -278,4 +297,4 @@ async function estado() {
 
 const nuevoState = () => crypto.randomBytes(16).toString('hex');
 
-module.exports = { subir, descargar, rutaInforme, borrarCarpetaOrden, configurado, urlConectar, urlRetorno, completarConexion, desconectar, encolar, encolarTodo, procesar, iniciar, estado, nuevoState, activa };
+module.exports = { reintentarErrores, subir, descargar, rutaInforme, borrarCarpetaOrden, configurado, urlConectar, urlRetorno, completarConexion, desconectar, encolar, encolarTodo, procesar, iniciar, estado, nuevoState, activa };

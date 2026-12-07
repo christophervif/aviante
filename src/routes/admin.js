@@ -191,6 +191,14 @@ router.post('/config/nube/desconectar', requireAdmin, async (req, res) => {
   res.redirect('/config#nube');
 });
 
+router.post('/config/nube/reintentar', requireAdmin, async (req, res) => {
+  const nube = require('../nube');
+  const n = await nube.reintentarErrores();
+  nube.procesar().catch(() => {});
+  req.flash('ok', n ? `Reintentando ${n} archivo(s). En un minuto recarga esta página para ver el resultado.` : 'No había archivos con error.');
+  res.redirect('/config#nube');
+});
+
 router.post('/config/nube/copiar-todo', requireAdmin, async (req, res) => {
   const nube = require('../nube');
   await nube.encolarTodo();
