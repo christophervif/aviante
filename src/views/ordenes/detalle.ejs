@@ -203,7 +203,7 @@
                   <div class="small">
                     <% if (est.situacion === 'en_stock') { %><span class="pill pill-verde">En stock</span>
                     <% } else if (est.situacion === 'falta') { %><span class="pill pill-rojo">Falta comprar <%= h.cantidad(est.falta) %></span>
-                    <% } else if (est.situacion === 'no_en_kuranko') { %><span class="pill pill-ambar">No está en Kuranko</span> <span class="muted">crea el producto con el código EMC en el SKU</span>
+                    <% } else if (est.situacion === 'no_en_kuranko') { %><span class="pill pill-ambar">No está en Kuranko</span> <span class="muted">crea el producto con su código (EMC o Black Bearing) en el SKU</span>
                     <% } else { %><span class="pill pill-gris">Sin dato de stock</span><% } %>
                     <% if (est.otros && est.otros.length) { %><span class="muted"> · otro proveedor: <% est.otros.forEach((x, i) => { %><%= i ? ', ' : '' %><span class="mono"><%= x.sku %></span> (<%= h.cantidad(x.libre) %> libres)<% }) %></span><% } %>
                     <% if (est.reservado) { %><span class="muted"> · separadas en otras órdenes: <%= h.cantidad(est.reservado) %> (<% est.reservadoOrdenes.forEach((x, i) => { %><%= i ? ', ' : '' %><a href="/ordenes/<%= x %>"><%= h.numeroOrden(Number(x)) %></a><% }) %>)</span><% } %>

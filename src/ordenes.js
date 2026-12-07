@@ -244,7 +244,7 @@ async function agregarServicioCatalogo(orden, catalogoId, usuarioId) {
   // Piezas del catálogo de repuestos (por código EMC): su producto de Kuranko, su stock y si van incluidas
   const piezas = items.filter((it) => it.repuesto_id);
   if (piezas.length) {
-    const n = await PiezasOrden().agregarPiezas(orden, linea.id, piezas, { incluido: cat.incluye_repuestos, usuarioId });
+    const n = await PiezasOrden().agregarPiezas(orden, linea.id, piezas, { incluido: cat.incluye_repuestos, usuarioId, proveedor: cat.proveedor });
     if (n) avisos.push(`Se agregaron ${n} repuestos del paquete${cat.incluye_repuestos ? ' (incluidos en el precio)' : ''}.`);
   }
   for (const it of items.filter((x) => !x.repuesto_id)) {

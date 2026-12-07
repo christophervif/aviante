@@ -43,7 +43,6 @@
           </a>
           <div class="t-der item-valor">
             <b><%= s.precio !== null ? h.dinero(s.precio) : (s.tipo === 'paquete' ? 'Según trabajos' : h.dinero((hrs || 0) * tarifa)) %></b>
-            <% if (s.incluye_repuestos) { %><div class="muted small">estándar · varía por motor</div><% } %>
             <div class="muted small"><%= hrs ? h.horas(hrs) : '' %></div>
           </div>
           <div class="item-acciones">

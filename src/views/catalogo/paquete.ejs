@@ -160,6 +160,9 @@
         </label>
         <label>Precio fijo <span class="muted small">(vacío = suma de trabajos)</span><input type="number" name="precio" value="<%= s.precio ?? '' %>" min="0" step="any" inputmode="decimal"></label>
         <label class="check"><input type="checkbox" name="incluye_repuestos" value="1" <%= s.incluye_repuestos ? 'checked' : '' %>> Incluye repuestos <span class="muted small">(las piezas del servicio entran a la orden a S/ 0, solo para el stock)</span></label>
+        <label>Proveedor de sus repuestos <span class="muted small">(en la orden se usa primero su producto de Kuranko)</span>
+          <select name="proveedor"><option value="">El que tenga stock</option><% ['eBike Motor Centre', 'Black Bearing'].forEach(pv => { %><option <%= s.proveedor === pv ? 'selected' : '' %>><%= pv %></option><% }) %></select>
+        </label>
         <p class="muted small">Este precio lo cobran todos los motores que usan este paquete (se asignan en <a href="/config/motores">Marcas y modelos</a>). Si uno debe cobrar distinto, duplica el paquete.</p>
         <label>Descripción <span class="muted small">(motores, tiempos…)</span><textarea name="descripcion" rows="3"><%= s.descripcion || '' %></textarea></label>
         <div class="fila-entre">

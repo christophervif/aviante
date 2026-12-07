@@ -237,6 +237,20 @@ router.get('/ordenes/:id', async (req, res) => {
     WHERE mt.cliente_id = $1 ORDER BY mt.id DESC`, [o.cliente_id]);
   const ultInf = await db.one('SELECT firma FROM informes WHERE orden_id = $1 ORDER BY id DESC LIMIT 1', [o.id]);
   const informeDesactualizado = !!(ultInf && ultInf.firma && ultInf.firma !== require('../informe').firma(o));
+  // Junto al paquete "· EMC" del modelo, su versión "· Black Bearing" (y al revés)
+  for (const c of [...sugeridos]) {
+    const m = / · (EMC|Black Bearing)$/.exec(c.nombre);
+    if (!m) continue;
+    const otro = catalogo.find((x) => x.nombre === c.nombre.replace(/ · (EMC|Black Bearing)$/, m[1] === 'EMC' ? ' · Black Bearing' : ' · EMC'));
+    if (otro && !sugeridos.includes(otro)) sugeridos.splice(sugeridos.indexOf(c) + 1, 0, otro);
+  }
+  // Y otros paquetes que nombran a este motor (p. ej. "Overhaul · Giant SyncDrive Sport · Black Bearing")
+  if (o.motor && o.motor.modelo) {
+    const este = `${o.motor.marca} ${o.motor.modelo}`.toLowerCase();
+    for (const c of catalogo) {
+      if (c.tipo === 'paquete' && !sugeridos.includes(c) && c.nombre.toLowerCase().includes(este)) sugeridos.push(c);
+    }
+  }
   for (const c of sugeridos) c.precioMotor = (await Ordenes.valorParaOrden(c, await Ordenes.trabajosDe(c), o)).precio;
   // Estado de stock de cada repuesto, versiones de cada servicio y lo que falta comprar
   const repEstado = await PiezasOrden.estado(o).catch((e) => ({ errorStock: e.message, porLinea: new Map() }));

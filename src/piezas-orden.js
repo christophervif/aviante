@@ -57,7 +57,7 @@ async function productosDe(repuestoIds) {
 }
 
 // Mete en Repuestos de la orden las piezas de un paquete del catálogo (items con repuesto_id), colgadas de su línea
-async function agregarPiezas(orden, lineaId, items, { incluido, usuarioId }) {
+async function agregarPiezas(orden, lineaId, items, { incluido, usuarioId, proveedor }) {
   const ids = [...new Set(items.map((x) => x.repuesto_id).filter(Boolean))];
   if (!ids.length) return 0;
   const [piezas, precios, codigos, tc] = await Promise.all([
@@ -72,7 +72,13 @@ async function agregarPiezas(orden, lineaId, items, { incluido, usuarioId }) {
     const id = it.repuesto_id;
     const pz = piezas.find((x) => x.id === id);
     if (!pz) continue;
-    const prod = (porPieza.get(id) || [])[0];
+    // Si el paquete es de un proveedor (EMC o Black Bearing), primero su producto en Kuranko si alcanza el stock
+    const prods = porPieza.get(id) || [];
+    const delProv = proveedor ? (codigos[id] || []).filter((c) => c.fuente === proveedor).map((c) => stock.codigoNorm(c.codigo)) : [];
+    const esDelProv = (p) => delProv.some((c) => stock.codigoNorm(p.sku).includes(c));
+    const cant = Number(it.cantidad) || 1;
+    const prod = prods.find((p) => esDelProv(p) && (p.stock || 0) >= cant) || prods.find((p) => (p.stock || 0) >= cant)
+      || prods.find(esDelProv) || prods[0];
     const emc = (codigos[id] || []).find((c) => c.fuente === FUENTE_SKU);
     let precio = 0;
     if (!incluido) {
@@ -82,7 +88,7 @@ async function agregarPiezas(orden, lineaId, items, { incluido, usuarioId }) {
     await db.query(`INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por, repuesto_id, incluido)
                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
     [orden.id, lineaId, prod ? prod.sku : null, prod ? prod.nombre : pz.nombre + (emc ? ` (${emc.codigo})` : ''),
-      Number(it.cantidad) || 1, precio, prod ? 'stock' : 'manual', usuarioId, id, !!incluido]);
+      cant, precio, prod ? 'stock' : 'manual', usuarioId, id, !!incluido]);
     n++;
   }
   return n;

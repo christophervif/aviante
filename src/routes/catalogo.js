@@ -92,7 +92,9 @@ router.get('/catalogo/:id', async (req, res) => {
     // Justificación: repuestos del catálogo de piezas puestos en Perú + horas × tarifa
     const ids = items.map((i) => i.repuesto_id).filter(Boolean);
     const [precios, tcRow, factorRow, codigos] = await Promise.all([
-      ids.length ? db.many('SELECT repuesto_id, min(precio_usd)::float AS usd FROM repuesto_precios WHERE repuesto_id = ANY($1) GROUP BY 1', [ids]) : [],
+      // Precio del proveedor del paquete (si tiene) o, si no, el más barato
+      ids.length ? db.many(`SELECT repuesto_id, COALESCE(min(precio_usd) FILTER (WHERE proveedor = $2), min(precio_usd))::float AS usd
+                              FROM repuesto_precios WHERE repuesto_id = ANY($1) GROUP BY 1`, [ids, s.proveedor || '']) : [],
       db.one("SELECT valor FROM ajustes WHERE clave = 'tc_pen_usd'"),
       db.one("SELECT valor FROM ajustes WHERE clave = 'factor_repuestos'"),
       require('../repuestos').codigosDe(ids),
@@ -120,10 +122,12 @@ router.post('/catalogo/:id', async (req, res) => {
   const b = req.body;
   await db.query(
     `UPDATE catalogo_servicios SET nombre = COALESCE($2, nombre), categoria = $3, tipo_equipo = $4,
-       horas = $5, precio = $6, descripcion = $7, activo = $8, incluye_repuestos = $9 WHERE id = $1`,
+       horas = $5, precio = $6, descripcion = $7, activo = $8, incluye_repuestos = $9,
+       proveedor = CASE WHEN $10 THEN $11 ELSE proveedor END WHERE id = $1`,
     [s.id, txt(b.nombre), categoriaValida(b.categoria), tipoONull(b.tipo_equipo),
       s.tipo === 'paquete' ? null : numONull(b.horas), numONull(b.precio), txt(b.descripcion), b.activo === '1',
-      s.tipo === 'paquete' && b.incluye_repuestos === '1']);
+      s.tipo === 'paquete' && b.incluye_repuestos === '1',
+      'proveedor' in b, ['eBike Motor Centre', 'Black Bearing'].includes(b.proveedor) ? b.proveedor : null]);
   req.flash('ok', 'Guardado.');
   res.redirect(volver(s));
 });
@@ -153,8 +157,8 @@ router.post('/catalogo/:id/duplicar', async (req, res) => {
   if (!s) return;
   const nuevo = await db.tx(async (cx) => {
     const n = (await cx.query(
-      `INSERT INTO catalogo_servicios (nombre, categoria, tipo_equipo, horas, precio, descripcion, tipo, orden, activo, incluye_repuestos)
-       SELECT nombre || ' (copia)', categoria, tipo_equipo, horas, precio, descripcion, tipo, orden + 1, activo, incluye_repuestos
+      `INSERT INTO catalogo_servicios (nombre, categoria, tipo_equipo, horas, precio, descripcion, tipo, orden, activo, incluye_repuestos, proveedor)
+       SELECT nombre || ' (copia)', categoria, tipo_equipo, horas, precio, descripcion, tipo, orden + 1, activo, incluye_repuestos, proveedor
        FROM catalogo_servicios WHERE id = $1 RETURNING id`, [s.id])).rows[0].id;
     await cx.query(`INSERT INTO paquete_trabajos (paquete_id, trabajo_id, orden, horas) SELECT $2, trabajo_id, orden, horas FROM paquete_trabajos WHERE paquete_id = $1`, [s.id, n]);
     await cx.query(`INSERT INTO catalogo_items (servicio_id, sku, nombre, cantidad, precio_ref, repuesto_id) SELECT $2, sku, nombre, cantidad, precio_ref, repuesto_id FROM catalogo_items WHERE servicio_id = $1`, [s.id, n]);
