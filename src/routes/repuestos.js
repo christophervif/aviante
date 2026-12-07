@@ -229,7 +229,11 @@ router.get('/repuestos/despieces/:id', async (req, res) => {
   const bases = [...ctx.despieces.values()].filter((x) => !x.base_id && x.id !== d.id);
   const hijas = [...ctx.despieces.values()].filter((x) => x.base_id === d.id);
   res.render('repuestos/despiece', {
-    d, filas, codigos, bases, hijas, R, servicios: await R.serviciosDe(d.id),
+    d, filas, codigos, bases, hijas, R,
+    paquetesUso: await db.many(`SELECT c.id, c.nombre, c.precio, c.activo, count(*)::int AS n
+                                  FROM catalogo_items i JOIN catalogo_servicios c ON c.id = i.servicio_id
+                                 WHERE i.repuesto_id IN (SELECT repuesto_id FROM despiece_piezas WHERE despiece_id = $1 AND repuesto_id IS NOT NULL)
+                                 GROUP BY c.id ORDER BY c.activo DESC, c.orden, c.nombre`, [d.id]),
     modelos: ctx.modelos.filter((m) => m.activo || m.despiece_id === d.id),
     despiecesPorId: ctx.despieces,
     piezas: await piezasParaElegir(),

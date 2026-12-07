@@ -3,6 +3,9 @@
   const horas = trabajos.reduce((t, x) => t + (x.horas || 0), 0);
   const sumaTrabajos = trabajos.reduce((t, x) => t + (x.precio !== null ? x.precio : (x.horas || 0) * tarifa), 0);
   const kitTotal = [...items, ...kitTrabajos].reduce((t, i) => t + i.cantidad * (i.precio_ref || 0), 0);
+  const piezasCosto = items.reduce((t, i) => t + (i.costo ? i.costo * i.cantidad : 0), 0);
+  const sinCosto = items.filter(i => i.repuesto_id && i.costo === null).length;
+  const justificado = piezasCosto + horas * tarifa;
 %>
 <a class="link" href="/catalogo">← Catálogo</a>
 <div class="encabezado">
@@ -24,14 +27,18 @@
   <div class="col-principal">
     <section class="card" id="trabajos">
       <div class="card-h"><h2>Trabajos que incluye</h2><span class="muted"><%= trabajos.length %> · <%= h.horas(horas) %></span></div>
-      <p class="muted small">En la orden aparecen como pasos que el mecánico marca como hechos, en este orden.</p>
+      <p class="muted small">En la orden aparecen como pasos que el mecánico marca como hechos, en este orden. Las horas que escribas aquí valen solo para este paquete; si la dejas vacía usa las del trabajo (comunes a todos los paquetes).</p>
       <% if (!trabajos.length) { %><p class="muted">Aún no tiene trabajos.</p><% } %>
       <ol class="lista-trabajos">
         <% trabajos.forEach((t, i) => { %>
           <li class="<%= t.activo ? '' : 'inactivo' %>">
             <span class="lt-num"><%= i + 1 %></span>
             <a class="lt-nombre" href="/catalogo/<%= t.id %>"><%= t.nombre %></a>
-            <span class="muted small"><%= t.horas ? h.horas(t.horas) : '' %><%= t.n_items ? ' · ' + t.n_items + ' rep.' : '' %></span>
+            <form method="post" action="/catalogo/<%= s.id %>/trabajos/<%= t.id %>/horas" class="inline lt-horas">
+              <input type="number" name="horas" value="<%= t.horas_paquete ?? '' %>" placeholder="<%= t.horas_base ?? '' %>" min="0" step="0.05" aria-label="Horas de <%= t.nombre %> en este paquete" title="Horas en este paquete (vacío = <%= t.horas_base ? h.horas(t.horas_base) : '0 h' %>, las del trabajo)">
+              <span class="muted small">h<%= t.horas_paquete !== null && t.horas_paquete !== undefined ? '' : ' (común)' %><%= t.n_items ? ' · ' + t.n_items + ' rep.' : '' %></span>
+              <button class="btn-x" type="submit" title="Guardar horas" aria-label="Guardar horas">✓</button>
+            </form>
             <span class="lt-acciones">
               <form method="post" action="/catalogo/<%= s.id %>/trabajos/<%= t.id %>/mover" class="inline"><button class="btn-x" name="dir" value="arriba" title="Subir" <%= i === 0 ? 'disabled' : '' %>>↑</button></form>
               <form method="post" action="/catalogo/<%= s.id %>/trabajos/<%= t.id %>/mover" class="inline"><button class="btn-x" name="dir" value="abajo" title="Bajar" <%= i === trabajos.length - 1 ? 'disabled' : '' %>>↓</button></form>
@@ -73,12 +80,13 @@
           <% }) %>
         </div>
       <% } %>
-      <p class="muted small">Del paquete en general (aceite, grasa, consumibles…):</p>
+      <p class="muted small">Del paquete: las piezas del motor y los consumibles.<%= s.incluye_repuestos ? ' Entran a la orden incluidas en el precio (S/ 0).' : '' %></p>
       <% if (items.length) { %>
         <div class="lineas">
           <% items.forEach(i => { %>
             <div class="linea linea-rep">
-              <div class="linea-desc"><div><%= i.nombre %></div><div class="muted small mono"><%= i.sku || 'sin SKU' %><%= i.precio_ref !== null ? ' · ref. ' + h.dinero(i.precio_ref) : '' %></div></div>
+              <div class="linea-desc"><div><% if (i.repuesto_id) { %><a href="/repuestos/<%= i.repuesto_id %>"><%= i.nombre %></a><% } else { %><%= i.nombre %><% } %></div>
+                <div class="muted small mono"><%= i.repuesto_id ? 'pieza del catálogo · se busca en Kuranko por su código' : (i.sku || 'sin SKU') %><%= i.precio_ref !== null ? ' · ref. ' + h.dinero(i.precio_ref) : '' %><%= i.repuesto_id ? (i.costo !== null ? ' · puesta en Perú ' + h.dinero(i.costo) : ' · sin precio de proveedor') : '' %></div></div>
               <form method="post" action="/catalogo/<%= s.id %>/items/<%= i.id %>" class="rep-edit">
                 <input type="number" name="cantidad" value="<%= i.cantidad %>" min="0.01" step="any" aria-label="Cantidad">
                 <button class="btn btn-sm" type="submit" title="Guardar">✓</button>
@@ -89,6 +97,16 @@
           <% }) %>
         </div>
       <% } %>
+      <form method="post" action="/catalogo/<%= s.id %>/items" class="form form-linea">
+        <label>Agregar una pieza del catálogo de repuestos
+          <input name="pieza_txt" list="piezas-rep" placeholder="Código EMC o nombre: PLB40520, rodamiento…" autocomplete="off" class="pieza-txt">
+          <datalist id="piezas-rep"><% piezasRep.forEach(p => { %><option value="<%= p.codigos ? p.codigos.split(' ')[0] + ' · ' : '' %><%= p.nombre %><%= p.generico ? ' · ' + p.generico : '' %>" data-id="<%= p.id %>"></option><% }) %></datalist>
+          <input type="hidden" name="repuesto_id" class="pieza-id">
+        </label>
+        <label>Cant.<input type="number" name="cantidad" value="1" min="0.01" step="any" style="width:5rem"></label>
+        <button class="btn" type="submit">Agregar</button>
+      </form>
+      <p class="muted small">O un producto del stock de Kuranko (insumos, grasa…):</p>
       <%- include('../partials/stock-buscar', { accion: '/catalogo/' + s.id + '/items', stockModo }) %>
       <details class="manual">
         <summary>Agregar un insumo que no está en el stock</summary>
@@ -112,7 +130,19 @@
       <div class="fila-entre"><span>Trabajos a valor hora</span><span><%= h.dinero(sumaTrabajos) %></span></div>
       <div class="fila-entre"><span>Repuestos (referencia)</span><span><%= h.dinero(kitTotal) %></span></div>
       <div class="fila-entre total"><span>Precio al cliente</span><span><%= s.precio !== null ? h.dinero(s.precio) : h.dinero(sumaTrabajos) %></span></div>
-      <div class="muted small"><%= s.precio !== null ? 'Precio fijo del paquete.' : 'Sin precio fijo: se cobra la suma de sus trabajos.' %> Los repuestos se agregan a la orden aparte.</div>
+      <div class="muted small"><%= s.precio !== null ? 'Precio fijo del paquete.' : 'Sin precio fijo: se cobra la suma de sus trabajos.' %><%= s.incluye_repuestos ? ' Incluye los repuestos.' : ' Los repuestos se cobran aparte.' %></div>
+    </section>
+
+    <section class="card">
+      <h2>Justificación del precio</h2>
+      <div class="fila-entre small"><span>Repuestos puestos en Perú (× <%= factor %>)</span><span><%= h.dinero(piezasCosto) %><%= sinCosto ? '*' : '' %></span></div>
+      <div class="fila-entre small"><span><%= h.horas(horas) || '0 h' %> × <%= h.dinero(tarifa) %></span><span><%= h.dinero(horas * tarifa) %></span></div>
+      <div class="fila-entre"><b>Precio justificado</b><b><%= h.dinero(justificado) %></b></div>
+      <% if (s.precio !== null) { const dif = Number(s.precio) - justificado; %>
+        <div class="fila-entre small <%= Math.abs(dif) < 15 ? 'txt-verde' : (dif < 0 ? 'txt-rojo' : '') %>"><span>Precio del paquete</span><span><%= h.dinero(s.precio) %> (<%= dif >= 0 ? '+' : '−' %><%= h.dinero(Math.abs(dif)) %>)</span></div>
+        <% if (piezasCosto && Math.abs(dif) >= 15) { %><p class="muted small">Para que cuadre con el precio, las horas deberían sumar <b><%= h.horas(Math.max(0, Math.round((Number(s.precio) - piezasCosto) / tarifa * 4) / 4)) %></b>.</p><% } %>
+      <% } %>
+      <% if (sinCosto) { %><p class="muted small">* <%= sinCosto %> pieza<%= sinCosto === 1 ? '' : 's' %> sin precio de proveedor: no suma<%= sinCosto === 1 ? '' : 'n' %>.</p><% } %>
     </section>
 
     <section class="card">
@@ -130,7 +160,7 @@
         </label>
         <label>Precio fijo <span class="muted small">(vacío = suma de trabajos)</span><input type="number" name="precio" value="<%= s.precio ?? '' %>" min="0" step="any" inputmode="decimal"></label>
         <label class="check"><input type="checkbox" name="incluye_repuestos" value="1" <%= s.incluye_repuestos ? 'checked' : '' %>> Incluye repuestos <span class="muted small">(las piezas del servicio entran a la orden a S/ 0, solo para el stock)</span></label>
-        <p class="muted small">El precio de cada motor se puede cambiar en <a href="/config/motores">Marcas y modelos</a>.</p>
+        <p class="muted small">Este precio lo cobran todos los motores que usan este paquete (se asignan en <a href="/config/motores">Marcas y modelos</a>). Si uno debe cobrar distinto, duplica el paquete.</p>
         <label>Descripción <span class="muted small">(motores, tiempos…)</span><textarea name="descripcion" rows="3"><%= s.descripcion || '' %></textarea></label>
         <div class="fila-entre">
           <label class="check"><input type="checkbox" name="activo" value="1" <%= s.activo ? 'checked' : '' %>> Visible</label>
@@ -148,4 +178,5 @@
     <% } %>
   </aside>
 </div>
+<script src="/static/repuestos.js?v=<%= v %>"></script>
 <%- include('../partials/foot') %>

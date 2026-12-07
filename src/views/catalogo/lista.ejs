@@ -23,6 +23,7 @@
   <% } %>
 </div>
 
+<div class="filtro-texto"><input type="search" class="cat-filtro" placeholder="Filtrar por motor o nombre: Gen4, Brose, Yamaha…" aria-label="Filtrar el catálogo"></div>
 <% const aqui = '/catalogo?ver=' + ver + (filtroTipo ? '&tipo=' + filtroTipo : '') + (ocultos ? '&ocultos=1' : ''); %>
 <% h.CATEGORIAS.forEach(cat => { const grupo = items.filter(i => i.categoria === cat.key); if (!grupo.length) return; %>
   <section class="card">
@@ -88,4 +89,15 @@
     <button class="btn btn-accent" type="submit">Crear <%= ver === 'paquetes' ? 'paquete' : 'trabajo' %></button>
   </form>
 </section>
+<script>
+  (function () {
+    const f = document.querySelector('.cat-filtro');
+    if (!f) return;
+    f.addEventListener('input', () => {
+      const q = f.value.trim().toLowerCase();
+      document.querySelectorAll('.item-catalogo').forEach((el) => { el.style.display = !q || el.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+      document.querySelectorAll('.lista-simple').forEach((l) => { const sec = l.closest('section'); if (sec) sec.style.display = [...l.querySelectorAll('.item-catalogo')].some((x) => x.style.display !== 'none') ? '' : 'none'; });
+    });
+  })();
+</script>
 <%- include('../partials/foot') %>

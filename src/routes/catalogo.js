@@ -36,7 +36,7 @@ router.get('/catalogo', async (req, res) => {
     SELECT s.*,
       (SELECT count(*)::int FROM catalogo_items i WHERE i.servicio_id = s.id) AS n_items,
       (SELECT count(*)::int FROM paquete_trabajos pt WHERE pt.paquete_id = s.id) AS n_trabajos,
-      (SELECT sum(t.horas) FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id WHERE pt.paquete_id = s.id) AS horas_paquete,
+      (SELECT sum(COALESCE(pt.horas, t.horas)) FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id WHERE pt.paquete_id = s.id) AS horas_paquete,
       (SELECT string_agg(p.nombre, ', ' ORDER BY p.orden) FROM paquete_trabajos pt JOIN catalogo_servicios p ON p.id = pt.paquete_id WHERE pt.trabajo_id = s.id) AS en_paquetes,
       (SELECT count(*)::int FROM catalogo_servicios x WHERE x.tipo = s.tipo AND NOT x.activo) AS n_ocultos
     FROM catalogo_servicios s ${where}
@@ -74,7 +74,7 @@ router.get('/catalogo/:id', async (req, res) => {
   const stockModo = stock.config().modo;
   if (s.tipo === 'paquete') {
     const [trabajos, disponibles, modelos] = await Promise.all([
-      db.many(`SELECT t.*, pt.orden AS pos,
+      db.many(`SELECT t.*, pt.orden AS pos, t.horas AS horas_base, pt.horas AS horas_paquete, COALESCE(pt.horas, t.horas) AS horas,
                  (SELECT count(*)::int FROM catalogo_items i WHERE i.servicio_id = t.id) AS n_items
                FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id
                WHERE pt.paquete_id = $1 ORDER BY pt.orden, t.orden, t.id`, [s.id]),
@@ -89,7 +89,25 @@ router.get('/catalogo/:id', async (req, res) => {
       ? await db.many(`SELECT i.*, t.nombre AS trabajo FROM catalogo_items i JOIN catalogo_servicios t ON t.id = i.servicio_id
                        WHERE i.servicio_id = ANY($1) ORDER BY t.orden, i.id`, [trabajos.map((t) => t.id)])
       : [];
-    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo });
+    // Justificación: repuestos del catálogo de piezas puestos en Perú + horas × tarifa
+    const ids = items.map((i) => i.repuesto_id).filter(Boolean);
+    const [precios, tcRow, factorRow, codigos] = await Promise.all([
+      ids.length ? db.many('SELECT repuesto_id, min(precio_usd)::float AS usd FROM repuesto_precios WHERE repuesto_id = ANY($1) GROUP BY 1', [ids]) : [],
+      db.one("SELECT valor FROM ajustes WHERE clave = 'tc_pen_usd'"),
+      db.one("SELECT valor FROM ajustes WHERE clave = 'factor_repuestos'"),
+      require('../repuestos').codigosDe(ids),
+    ]);
+    const tc = Number(tcRow && tcRow.valor) || 3.38;
+    const factor = Number(factorRow && factorRow.valor) || 1.3;
+    const usdDe = new Map(precios.map((x) => [x.repuesto_id, x.usd]));
+    for (const i of items) {
+      if (!i.repuesto_id) continue;
+      i.costo = usdDe.has(i.repuesto_id) ? Math.round(usdDe.get(i.repuesto_id) * tc * factor * 100) / 100 : null;
+      i.codigo = ((codigos[i.repuesto_id] || [])[0] || {}).codigo;
+    }
+    const piezasRep = (await db.many(`SELECT r.id, r.nombre, r.generico, (SELECT string_agg(c.codigo, ' ') FROM repuesto_codigos c WHERE c.repuesto_id = r.id) AS codigos
+                                       FROM repuestos r ORDER BY r.nombre`));
+    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo, factor, piezasRep });
   }
   const paquetes = await db.many(`SELECT p.id, p.nombre FROM paquete_trabajos pt JOIN catalogo_servicios p ON p.id = pt.paquete_id
                                   WHERE pt.trabajo_id = $1 ORDER BY p.orden`, [s.id]);
@@ -138,8 +156,8 @@ router.post('/catalogo/:id/duplicar', async (req, res) => {
       `INSERT INTO catalogo_servicios (nombre, categoria, tipo_equipo, horas, precio, descripcion, tipo, orden, activo, incluye_repuestos)
        SELECT nombre || ' (copia)', categoria, tipo_equipo, horas, precio, descripcion, tipo, orden + 1, activo, incluye_repuestos
        FROM catalogo_servicios WHERE id = $1 RETURNING id`, [s.id])).rows[0].id;
-    await cx.query(`INSERT INTO paquete_trabajos (paquete_id, trabajo_id, orden) SELECT $2, trabajo_id, orden FROM paquete_trabajos WHERE paquete_id = $1`, [s.id, n]);
-    await cx.query(`INSERT INTO catalogo_items (servicio_id, sku, nombre, cantidad, precio_ref) SELECT $2, sku, nombre, cantidad, precio_ref FROM catalogo_items WHERE servicio_id = $1`, [s.id, n]);
+    await cx.query(`INSERT INTO paquete_trabajos (paquete_id, trabajo_id, orden, horas) SELECT $2, trabajo_id, orden, horas FROM paquete_trabajos WHERE paquete_id = $1`, [s.id, n]);
+    await cx.query(`INSERT INTO catalogo_items (servicio_id, sku, nombre, cantidad, precio_ref, repuesto_id) SELECT $2, sku, nombre, cantidad, precio_ref, repuesto_id FROM catalogo_items WHERE servicio_id = $1`, [s.id, n]);
     return n;
   });
   req.flash('ok', 'Copia creada. Cámbiale el nombre y ajústala.');
@@ -165,6 +183,14 @@ router.post('/catalogo/:id/trabajos', async (req, res) => {
        VALUES ($1, $2, (SELECT COALESCE(max(orden),0)+1 FROM paquete_trabajos WHERE paquete_id = $1))
        ON CONFLICT DO NOTHING`, [s.id, trabajoId]);
   }
+  res.redirect(volver(s, '#trabajos'));
+});
+
+// Horas de una tarea solo en este paquete (vacío = las del trabajo, que comparten todos los paquetes)
+router.post('/catalogo/:id/trabajos/:tid/horas', async (req, res) => {
+  const s = await cargar(req, res);
+  if (!s) return;
+  await db.query('UPDATE paquete_trabajos SET horas = $3 WHERE paquete_id = $1 AND trabajo_id = $2', [s.id, idDe(req.params.tid) || 0, numONull(req.body.horas)]);
   res.redirect(volver(s, '#trabajos'));
 });
 
@@ -199,6 +225,22 @@ router.post('/catalogo/:id/items', async (req, res) => {
   const s = await cargar(req, res);
   if (!s) return;
   const b = req.body;
+  // Pieza del catálogo de repuestos (por código EMC): la orden buscará su producto en Kuranko
+  const repuestoId = idDe(b.repuesto_id);
+  if (repuestoId) {
+    const r = await db.one(`SELECT r.id, r.nombre, (SELECT c.codigo FROM repuesto_codigos c WHERE c.repuesto_id = r.id ORDER BY c.fuente <> 'eBike Motor Centre', c.orden, c.id LIMIT 1) AS codigo
+                              FROM repuestos r WHERE r.id = $1`, [repuestoId]);
+    if (r) {
+      const cant = Math.max(numONull(b.cantidad) || 1, 0.01);
+      const ya = await db.one('SELECT id FROM catalogo_items WHERE servicio_id = $1 AND repuesto_id = $2', [s.id, r.id]);
+      if (ya) await db.query('UPDATE catalogo_items SET cantidad = cantidad + $2 WHERE id = $1', [ya.id, cant]);
+      else {
+        await db.query('INSERT INTO catalogo_items (servicio_id, nombre, cantidad, repuesto_id) VALUES ($1,$2,$3,$4)',
+          [s.id, r.nombre + (r.codigo ? ` (${r.codigo})` : ''), cant, r.id]);
+      }
+    }
+    return res.redirect(volver(s, '#kit'));
+  }
   let sku = txt(b.sku);
   let nombre = txt(b.nombre);
   let precio = numONull(b.precio_unit);

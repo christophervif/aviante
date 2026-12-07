@@ -170,7 +170,8 @@ async function invalidarRegistroVentas(ordenId, usuarioId) {
 // Trabajos que forman un paquete (o el trabajo mismo), en orden
 async function trabajosDe(cat) {
   if (cat.tipo !== 'paquete') return [cat];
-  return db.many(`SELECT t.* FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id
+  // Las horas de cada tarea pueden ser propias de este paquete (paquete_trabajos.horas)
+  return db.many(`SELECT t.*, COALESCE(pt.horas, t.horas) AS horas, t.horas AS horas_base FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id
                   WHERE pt.paquete_id = $1 ORDER BY pt.orden, t.orden, t.id`, [cat.id]);
 }
 
@@ -180,7 +181,7 @@ async function repuestosDe(cat, trabajos) {
   const filas = await db.many('SELECT * FROM catalogo_items WHERE servicio_id = ANY($1) ORDER BY id', [ids]);
   const mapa = new Map();
   for (const f of filas) {
-    const k = f.sku ? 'sku:' + f.sku : 'nom:' + f.nombre.toLowerCase();
+    const k = f.repuesto_id ? 'rep:' + f.repuesto_id : f.sku ? 'sku:' + f.sku : 'nom:' + f.nombre.toLowerCase();
     if (mapa.has(k)) mapa.get(k).cantidad += f.cantidad;
     else mapa.set(k, { ...f });
   }
@@ -212,19 +213,8 @@ async function valorParaOrden(cat, trabajos, orden) {
   const asignado = cat.id === { mantenimiento: m.preventivo_id, upgrade: m.upgrade_id, overhaul: m.overhaul_id }[sv];
   const propio = asignado ? m[`precio_${sv}`] : null;
   const r = propio !== null && propio !== undefined ? { ...v, tarifa: null, precio: Number(propio), origen: 'modelo' } : { ...v };
-  // Con precio fijo, las horas son las que lo justifican en este motor: (precio − piezas puestas en Perú) ÷ tarifa
-  const fijo = (propio !== null && propio !== undefined) || (cat.precio !== null && cat.precio !== undefined);
-  if (fijo && m.despiece_id) {
-    const { mapa } = await Motores().costosServicios();
-    const c = mapa.get(`${m.despiece_id}:${sv}`);
-    if (c) {
-      const hrs = Motores().horasQueJustifican(r.precio, c.piezas, await config.tarifaPara('ebike'));
-      if (hrs !== null) { r.escala = v.horas ? hrs / v.horas : null; r.horas = hrs; }
-    }
-  }
   return r;
 }
-const Motores = () => require('./motores');
 const PiezasOrden = () => require('./piezas-orden');
 
 // Agrega un trabajo o paquete del catálogo a la orden: su línea, sus pasos y sus repuestos
@@ -235,7 +225,8 @@ async function agregarServicioCatalogo(orden, catalogoId, usuarioId) {
   const v = await valorParaOrden(cat, trabajos, orden);
   // Mantenimiento / Upgrade / Overhaul: la línea lleva el motor y entran las piezas de ese servicio según su despiece
   const sv = orden.motor ? PiezasOrden().servicioDeCatalogo(cat, orden.motor) : null;
-  const descripcion = sv ? `${cat.nombre} · ${orden.motor.marca} ${orden.motor.modelo || ''}`.trim() : cat.nombre;
+  // Un paquete genérico (sin motor en el nombre) lleva el motor de la orden en la línea
+  const descripcion = sv && !cat.nombre.includes('·') ? `${cat.nombre} · ${orden.motor.marca} ${orden.motor.modelo || ''}`.trim() : cat.nombre;
   const linea = await db.one(
     `INSERT INTO orden_servicios (orden_id, catalogo_id, descripcion, categoria, horas, tarifa_hora, cantidad, precio_unit)
      VALUES ($1,$2,$3,$4,$5,$6,1,$7) RETURNING id`,
@@ -245,11 +236,18 @@ async function agregarServicioCatalogo(orden, catalogoId, usuarioId) {
   for (const t of trabajos) {
     await db.query(
       'INSERT INTO orden_pasos (orden_id, orden_servicio_id, descripcion, horas, posicion) VALUES ($1,$2,$3,$4,$5)',
-      [orden.id, linea.id, t.nombre, v.escala && t.horas ? Math.round(t.horas * v.escala * 20) / 20 : t.horas, pos++]);
+      [orden.id, linea.id, t.nombre, t.horas, pos++]);
   }
 
   const avisos = [];
-  for (const it of await repuestosDe(cat, trabajos)) {
+  const items = await repuestosDe(cat, trabajos);
+  // Piezas del catálogo de repuestos (por código EMC): su producto de Kuranko, su stock y si van incluidas
+  const piezas = items.filter((it) => it.repuesto_id);
+  if (piezas.length) {
+    const n = await PiezasOrden().agregarPiezas(orden, linea.id, piezas, { incluido: cat.incluye_repuestos, usuarioId });
+    if (n) avisos.push(`Se agregaron ${n} repuestos del paquete${cat.incluye_repuestos ? ' (incluidos en el precio)' : ''}.`);
+  }
+  for (const it of items.filter((x) => !x.repuesto_id)) {
     let nombre = it.nombre;
     let precioU = it.precio_ref || 0;
     let origen = 'manual';
@@ -269,22 +267,11 @@ async function agregarServicioCatalogo(orden, catalogoId, usuarioId) {
       }
     }
     await db.query(
-      `INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [orden.id, linea.id, it.sku, nombre, it.cantidad, precioU, origen, usuarioId]);
+      `INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por, incluido)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [orden.id, linea.id, it.sku, nombre, it.cantidad, cat.incluye_repuestos ? 0 : precioU, origen, usuarioId, !!cat.incluye_repuestos]);
   }
-  if (sv) {
-    const { servicios, despieceId } = await PiezasOrden().serviciosDelMotor(orden.motor);
-    const version = servicios.find((x) => x.tipo === sv);
-    if (version) {
-      const n = await PiezasOrden().agregarPiezas(orden, linea.id, version, { incluido: cat.incluye_repuestos, usuarioId });
-      if (n) avisos.push(`Se agregaron ${n} piezas del ${version.nombre.toLowerCase()} de este motor${cat.incluye_repuestos ? ' (incluidas en el precio)' : ''}.`);
-    } else if (!despieceId) {
-      avisos.push('Este motor aún no tiene lista de piezas (despiece): solo se agregó la mano de obra.');
-    } else {
-      avisos.push(`El despiece de este motor no tiene un servicio de ${PiezasOrden().SERV[sv].toLowerCase()}: agrega las piezas a mano.`);
-    }
-  }
+  if (sv && !items.length) avisos.push('Este paquete aún no tiene repuestos: agrégalos en la orden o en el catálogo.');
   await actualizarCreditoDiagnostico(orden.id);
   return { avisos: [...new Set(avisos)], lineaId: linea.id };
 }

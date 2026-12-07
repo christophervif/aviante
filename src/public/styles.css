@@ -908,3 +908,5 @@ td.sv-guardado { background: #e3f4ea; transition: background .3s; }
 .mm-tc { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
 .mm-tc input { width: 6rem; }
 .mm-just { color: var(--esmeralda-osc, #037A58); }
+.lt-horas { display: inline-flex; align-items: center; gap: .25rem; }
+.lt-horas input { width: 4.2rem; padding: .2rem .3rem; font-size: .85rem; }

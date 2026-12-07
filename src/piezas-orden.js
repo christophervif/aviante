@@ -1,6 +1,6 @@
-// Repuestos del motor en una orden: al agregar Mantenimiento, Upgrade u Overhaul entran las piezas de ese servicio
-// según el despiece del motor (cada una con su producto de Kuranko, cuyo SKU contiene el código de eBike Motor Centre),
-// y cada línea de Repuestos muestra si hay stock o cuánto falta comprar.
+// Repuestos del motor en una orden: al agregar un paquete del catálogo entran sus piezas (cada una con su producto
+// de Kuranko, cuyo SKU contiene el código de eBike Motor Centre), y cada línea de Repuestos muestra si hay stock
+// o cuánto falta comprar.
 const db = require('./db');
 const R = require('./repuestos');
 const stock = require('./stock');
@@ -23,14 +23,6 @@ function servicioDeCatalogo(cat, motor) {
   if (/upgrade/.test(n)) return 'upgrade';
   if (cat.categoria === 'preventivo' && /manten|preventiv/.test(n)) return 'mantenimiento';
   return null;
-}
-
-// Servicios (versiones) del despiece del motor de la orden
-async function serviciosDelMotor(motor) {
-  if (!motor || !motor.modelo_id) return { despiece: null, servicios: [] };
-  const mo = await db.one('SELECT despiece_id FROM motor_modelos WHERE id = $1', [motor.modelo_id]);
-  if (!mo || !mo.despiece_id) return { despiece: null, servicios: [] };
-  return { despieceId: mo.despiece_id, servicios: await R.serviciosDe(mo.despiece_id) };
 }
 
 const tcPenUsd = async () => Number(await config.ajuste('tc_pen_usd', '3.38')) || 3.38;
@@ -62,24 +54,22 @@ async function productosDe(repuestoIds) {
   }
 }
 
-// Mete en Repuestos de la orden las piezas de un servicio del despiece, colgadas de la línea del paquete
-async function agregarPiezas(orden, lineaId, servicio, { incluido, usuarioId }) {
-  if (!servicio || !servicio.piezas.size) return 0;
-  const ids = [...servicio.piezas.keys()];
-  const [piezas, filas, precios, codigos, tc] = await Promise.all([
+// Mete en Repuestos de la orden las piezas de un paquete del catálogo (items con repuesto_id), colgadas de su línea
+async function agregarPiezas(orden, lineaId, items, { incluido, usuarioId }) {
+  const ids = [...new Set(items.map((x) => x.repuesto_id).filter(Boolean))];
+  if (!ids.length) return 0;
+  const [piezas, precios, codigos, tc] = await Promise.all([
     db.many('SELECT id, nombre FROM repuestos WHERE id = ANY($1)', [ids]),
-    db.many('SELECT repuesto_id, cantidad FROM despiece_piezas WHERE despiece_id = $1 AND repuesto_id = ANY($2) AND NOT quitar', [servicio.despiece_id, ids]),
     R.preciosMinDe(ids),
     R.codigosDe(ids),
     tcPenUsd(),
   ]);
   const { porPieza } = await productosDe(ids);
   let n = 0;
-  for (const id of ids) {
+  for (const it of items) {
+    const id = it.repuesto_id;
     const pz = piezas.find((x) => x.id === id);
     if (!pz) continue;
-    const fila = filas.find((x) => x.repuesto_id === id);
-    const cant = servicio.piezas.get(id) || (fila ? Number(fila.cantidad) : 1) || 1;
     const prod = (porPieza.get(id) || [])[0];
     const emc = (codigos[id] || []).find((c) => c.fuente === FUENTE_SKU);
     let precio = 0;
@@ -87,45 +77,19 @@ async function agregarPiezas(orden, lineaId, servicio, { incluido, usuarioId }) 
       if (prod && prod.precio) precio = Number(prod.precio);
       else if (precios[id]) precio = Math.round(Number(precios[id].precio_usd) * tc * 100) / 100;
     }
-    await db.query(`INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por,
-                                                 repuesto_id, despiece_servicio_id, incluido)
-                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    await db.query(`INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por, repuesto_id, incluido)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
     [orden.id, lineaId, prod ? prod.sku : null, prod ? prod.nombre : pz.nombre + (emc ? ` (${emc.codigo})` : ''),
-      cant, precio, prod ? 'stock' : 'manual', usuarioId, id, servicio.id, !!incluido]);
+      Number(it.cantidad) || 1, precio, prod ? 'stock' : 'manual', usuarioId, id, !!incluido]);
     n++;
   }
-  await db.query('UPDATE orden_servicios SET despiece_servicio_id = $2 WHERE id = $1', [lineaId, servicio.id]);
   return n;
-}
-
-// Cambia la versión del servicio (p. ej. Overhaul → Overhaul v2): reemplaza las piezas que entraron con la línea
-async function cambiarVersion(orden, linea, servicioId, usuarioId) {
-  const { servicios } = await serviciosDelMotor(orden.motor);
-  const sv = servicios.find((s) => s.id === servicioId);
-  if (!sv) return null;
-  const incluido = (await db.one('SELECT incluye_repuestos FROM catalogo_servicios WHERE id = $1', [linea.catalogo_id]) || {}).incluye_repuestos;
-  await db.query('DELETE FROM orden_repuestos WHERE orden_servicio_id = $1 AND despiece_servicio_id IS NOT NULL', [linea.id]);
-  const n = await agregarPiezas(orden, linea.id, sv, { incluido, usuarioId });
-  return { servicio: sv, n };
 }
 
 // Estado de stock de cada línea de Repuestos y versiones posibles de cada servicio de la orden
 async function estado(o) {
   const lineas = o.repuestos || [];
-  const res = { errorStock: null, porLinea: new Map(), versiones: new Map(), sinDespiece: false };
-  // Versiones: por cada línea de Mantenimiento / Upgrade / Overhaul, los servicios del despiece del mismo tipo
-  const conServicio = (o.servicios || []).filter((s) => s.catalogo_id && !s.es_credito);
-  if (o.motor && conServicio.length) {
-    const cats = await db.many('SELECT id, nombre, tipo, categoria FROM catalogo_servicios WHERE id = ANY($1)', [conServicio.map((s) => s.catalogo_id)]);
-    const { servicios, despieceId } = await serviciosDelMotor(o.motor);
-    for (const s of conServicio) {
-      const tipo = servicioDeCatalogo(cats.find((c) => c.id === s.catalogo_id), o.motor);
-      if (!tipo) continue;
-      if (!despieceId) { res.sinDespiece = true; continue; }
-      const opciones = servicios.filter((x) => x.tipo === tipo).map((x) => ({ id: x.id, nombre: x.nombre, n: x.piezas.size, basado_en: x.basado_en }));
-      res.versiones.set(s.id, { tipo, opciones, actual: s.despiece_servicio_id });
-    }
-  }
+  const res = { errorStock: null, porLinea: new Map() };
   const conStock = lineas.filter((l) => l.sku || l.repuesto_id);
   if (!conStock.length) return res;
 
@@ -205,4 +169,4 @@ async function listaCompra(o, est, conPrecios) {
   return `Repuestos por comprar · orden ${o.numero}${o.motor ? ` · ${o.motor.marca} ${o.motor.modelo || ''}` : ''}:\n${lineas.join('\n')}`;
 }
 
-module.exports = { servicioDeCatalogo, serviciosDelMotor, agregarPiezas, cambiarVersion, estado, listaCompra, SERV };
+module.exports = { servicioDeCatalogo, agregarPiezas, estado, listaCompra, SERV };

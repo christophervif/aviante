@@ -220,7 +220,7 @@ router.get('/ordenes/:id', async (req, res) => {
   const [catalogo, mecs, tarifa] = await Promise.all([
     db.many(`SELECT s.*, (SELECT count(*)::int FROM catalogo_items i WHERE i.servicio_id = s.id) AS n_items,
                (SELECT count(*)::int FROM paquete_trabajos pt WHERE pt.paquete_id = s.id) AS n_trabajos,
-               (SELECT sum(t.horas) FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id WHERE pt.paquete_id = s.id) AS horas_paquete
+               (SELECT sum(COALESCE(pt.horas, t.horas)) FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id WHERE pt.paquete_id = s.id) AS horas_paquete
              FROM catalogo_servicios s WHERE s.activo AND (s.tipo_equipo IS NULL OR s.tipo_equipo = $1
                                                           OR ($1 = 'motor' AND s.tipo_equipo = 'ebike'))  -- un motor de e-bike suelto usa los servicios de e-bike
              ORDER BY s.tipo DESC, s.orden, s.nombre`, [o.equipo_tipo]),
@@ -239,7 +239,7 @@ router.get('/ordenes/:id', async (req, res) => {
   const informeDesactualizado = !!(ultInf && ultInf.firma && ultInf.firma !== require('../informe').firma(o));
   for (const c of sugeridos) c.precioMotor = (await Ordenes.valorParaOrden(c, await Ordenes.trabajosDe(c), o)).precio;
   // Estado de stock de cada repuesto, versiones de cada servicio y lo que falta comprar
-  const repEstado = await PiezasOrden.estado(o).catch((e) => ({ errorStock: e.message, porLinea: new Map(), versiones: new Map() }));
+  const repEstado = await PiezasOrden.estado(o).catch((e) => ({ errorStock: e.message, porLinea: new Map() }));
   const listaCompra = await PiezasOrden.listaCompra(o, repEstado, req.session.user.rol === 'admin').catch(() => '');
   res.render('ordenes/detalle', { o, catalogo, mecanicos: mecs, enlace, tarifa, stockModo: stock.config().modo, sugeridos, marcas, motoresCliente, informeDesactualizado, repEstado, listaCompra, Rep: require('../repuestos') });
 });
@@ -432,23 +432,6 @@ router.post('/ordenes/:id/servicios/:sid/eliminar', async (req, res) => {
 });
 
 /* ---------- Repuestos (desde el stock del sistema de ventas) ---------- */
-
-/* ---------- Versión del servicio (Overhaul / Overhaul v2…): cambia las piezas que entraron con el paquete ---------- */
-router.post('/ordenes/:id/servicios/:sid/version', async (req, res) => {
-  const o = await cargar(req, res);
-  if (!o) return;
-  const linea = o.servicios.find((x) => x.id === (parseInt(req.params.sid, 10) || 0));
-  const servicioId = parseInt(req.body.despiece_servicio_id, 10) || 0;
-  if (linea && linea.catalogo_id && servicioId && servicioId !== linea.despiece_servicio_id) {
-    const r = await PiezasOrden.cambiarVersion(o, linea, servicioId, req.session.user.id);
-    if (r) {
-      await Ordenes.tocar(o.id);
-      await Ordenes.invalidarRegistroVentas(o.id, req.session.user.id);
-      req.flash('ok', `Ahora usa las ${r.n} piezas de «${r.servicio.nombre}».`);
-    }
-  }
-  res.redirect(`/ordenes/${o.id}#repuestos`);
-});
 
 router.post('/ordenes/:id/repuestos', async (req, res) => {
   const o = await cargar(req, res);

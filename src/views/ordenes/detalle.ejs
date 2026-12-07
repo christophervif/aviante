@@ -192,15 +192,6 @@
       <div class="card-h"><h2>Repuestos</h2><span class="muted"><%= h.dinero(o.totales.repuestos) %></span></div>
       <% const RE = repEstado; %>
       <% if (RE.errorStock) { %><p class="flash flash-aviso small">No se pudo leer el stock de Kuranko (<%= RE.errorStock %>).</p><% } %>
-      <% if (RE.sinDespiece) { %><p class="muted small">Este motor aún no tiene lista de piezas (despiece): agrega los repuestos a mano.</p><% } %>
-      <% o.servicios.filter(s => RE.versiones.has(s.id)).forEach(s => { const vv = RE.versiones.get(s.id); if (vv.opciones.length < 2) return; %>
-        <form method="post" action="/ordenes/<%= o.id %>/servicios/<%= s.id %>/version" class="rep-version">
-          <span class="small"><b><%= s.descripcion %></b> · versión:</span>
-          <% vv.opciones.forEach(op => { %>
-            <button class="btn btn-sm <%= op.id === vv.actual ? 'btn-accent' : 'btn-ghost' %>" type="submit" name="despiece_servicio_id" value="<%= op.id %>" title="<%= op.basado_en || '' %>" <%= op.id === vv.actual ? 'aria-pressed="true"' : '' %>><%= op.nombre %> (<%= op.n %>)</button>
-          <% }) %>
-        </form>
-      <% }) %>
       <% if (o.repuestos.length) { %>
         <div class="lineas">
           <% o.repuestos.forEach(r => { const est = RE.porLinea.get(r.id); %>

@@ -255,3 +255,22 @@
     setTimeout(() => { copiar.textContent = 'Copiar'; }, 1800);
   });
 })();
+
+// Catálogo: elegir una pieza del catálogo de repuestos escribiendo su código o nombre
+(function () {
+  document.querySelectorAll('.pieza-txt').forEach((inp) => {
+    const form = inp.closest('form');
+    const oculto = form.querySelector('.pieza-id');
+    const lista = document.getElementById(inp.getAttribute('list'));
+    const buscar = () => {
+      const op = Array.from(lista.options).find((o) => o.value === inp.value);
+      oculto.value = op ? op.dataset.id : '';
+      inp.setCustomValidity('');
+    };
+    inp.addEventListener('input', buscar);
+    form.addEventListener('submit', (e) => {
+      buscar();
+      if (!oculto.value) { e.preventDefault(); inp.setCustomValidity('Elige una pieza de la lista'); inp.reportValidity(); }
+    });
+  });
+})();

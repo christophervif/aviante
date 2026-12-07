@@ -3,7 +3,7 @@
 <div class="encabezado">
   <div>
     <h1>Marcas y modelos de motor</h1>
-    <p class="muted">Para cada modelo eliges su mantenimiento, su upgrade (solo Brose y Bosch Gen4), su overhaul y su despiece (la lista de piezas en Repuestos). Debajo, el precio que cobras en ese motor: si lo dejas vacío usa el estándar del paquete. Al lado ves los precios de referencia de otros talleres convertidos a soles.</p>
+    <p class="muted">Para cada modelo eliges su mantenimiento, su upgrade (solo Brose y Bosch Gen4), su overhaul y su despiece (la lista de piezas en Repuestos). Debajo ves el paquete de cada servicio con su precio (se edita en el Catálogo, con sus tareas, horas y repuestos) y los precios de referencia de otros talleres convertidos a soles. Si dos motores llevan lo mismo, asígnales el mismo paquete.</p>
   </div>
 </div>
 <% const SV = [['mantenimiento', 'Mantenimiento', 'preventivo_id'], ['upgrade', 'Upgrade', 'upgrade_id'], ['overhaul', 'Overhaul', 'overhaul_id']];
@@ -12,7 +12,7 @@
 
 <section class="card" id="tipos-cambio">
   <form method="post" action="/config/motores/tipos-cambio" class="form mm-tc">
-    <span class="small"><b>Tipos de cambio</b> <span class="muted">(para ver las referencias en soles)</span> · cada precio se justifica como <b>piezas × <%= factor %> + horas × <%= h.dinero(tarifa) %></b></span>
+    <span class="small"><b>Tipos de cambio</b> <span class="muted">(para ver las referencias en soles)</span> · los precios se justifican en cada paquete del Catálogo: <b>piezas × <%= factor %> + horas × <%= h.dinero(tarifa) %></b></span>
     <label class="small">S/ por US$<input name="tc_pen_usd" type="number" step="any" min="0" value="<%= tc.tc_pen_usd %>"></label>
     <label class="small">CLP por US$<input name="tc_clp_usd" type="number" step="any" min="0" value="<%= tc.tc_clp_usd %>"></label>
     <label class="small">US$ por £<input name="tc_usd_gbp" type="number" step="any" min="0" value="<%= tc.tc_usd_gbp %>"></label>
@@ -70,15 +70,9 @@
                     <% SV.forEach(([k, label, col]) => { const p = paq(mo[col]); const refsK = misRefs.filter(r => r.servicio === k); if (!p && !refsK.length) return; %>
                       <div class="mm-precio">
                         <span><b><%= label %></b><%= p ? '' : ' (no asignado)' %></span>
-                        <% if (p) { const propio = mo['precio_' + k]; %>
-                          <input type="number" name="precio_<%= k %>" value="<%= propio ?? '' %>" min="0" step="any" placeholder="<%= p.precio !== null ? 'estándar' : 'por trabajos' %>" aria-label="Precio de <%= label %> en <%= ma.nombre %> <%= mo.nombre %>">
-                          <span class="muted small">cobra <b><%= propio !== null && propio !== undefined ? h.dinero(propio) + ' · propio' : (p.precio !== null ? h.dinero(p.precio) + ' · estándar' : 'según trabajos') %></b></span>
-                          <% const efectivo = propio ?? p.precio; const co = mo.despiece_id && costos.get(mo.despiece_id + ':' + k); %>
-                          <% if (co && efectivo !== null && efectivo !== undefined) { const hrs = horasQueJustifican(efectivo, co.piezas, tarifa); %>
-                            <span class="small mm-just" title="<%= co.servicio %>: <%= co.n %> piezas<%= co.sinPrecio ? ', ' + co.sinPrecio + ' sin precio de proveedor' : '' %>">= piezas <%= h.dinero(co.piezas) %><%= co.sinPrecio ? '*' : '' %> + <b><%= String(hrs).replace('.', ',') %> h</b> × <%= h.dinero(tarifa) %><%= Number(efectivo) < co.piezas ? ' · ¡el precio no cubre las piezas!' : '' %></span>
-                          <% } else if (efectivo !== null && efectivo !== undefined) { %>
-                            <span class="small muted">sin lista de piezas: no se puede justificar</span>
-                          <% } %>
+                        <% if (p) { %>
+                          <a class="small" href="/catalogo/<%= p.id %>"><%= p.nombre %></a>
+                          <span class="small"><b><%= p.precio !== null ? h.dinero(p.precio) : 'según trabajos' %></b></span>
                         <% } %>
                         <% refsK.forEach(r => { %><span class="mm-ref" title="<%= r.nota || '' %>"><%= r.fuente %> <%= fmtRef(r) %><%= r.moneda !== 'PEN' ? ' ≈ ' + h.dinero(enSoles(r.precio, r.moneda)) : '' %></span><% }) %>
                       </div>
