@@ -129,8 +129,13 @@
       <div class="fila-entre"><span>Horas estimadas</span><span><%= h.horas(horas) || '0 h' %></span></div>
       <div class="fila-entre"><span>Trabajos a valor hora</span><span><%= h.dinero(sumaTrabajos) %></span></div>
       <div class="fila-entre"><span>Repuestos (referencia)</span><span><%= h.dinero(kitTotal) %></span></div>
+      <% if (desglose) { %>
+        <div class="fila-entre"><span>Mano de obra (<%= h.horas(desglose.horas) %> × <%= h.dinero(desglose.tarifa) %>)</span><span><%= h.dinero(desglose.manoObra) %></span></div>
+        <% if (desglose.descuento) { %><div class="fila-entre txt-verde"><span>Descuento mano de obra</span><span>−<%= h.dinero(desglose.descuento) %></span></div><% } %>
+        <div class="fila-entre"><span>Repuestos (precio fijo al público)</span><span><%= h.dinero(desglose.repuestos) %></span></div>
+      <% } %>
       <div class="fila-entre total"><span>Precio al cliente</span><span><%= s.precio !== null ? h.dinero(s.precio) : h.dinero(sumaTrabajos) %></span></div>
-      <div class="muted small"><%= s.precio !== null ? 'Precio fijo del paquete.' : 'Sin precio fijo: se cobra la suma de sus trabajos.' %><%= s.incluye_repuestos ? ' Incluye los repuestos.' : ' Los repuestos se cobran aparte.' %></div>
+      <div class="muted small"><%= desglose ? 'Precio = mano de obra − descuento + repuestos (se recalcula al cambiar horas).' : (s.precio !== null ? 'Precio fijo del paquete.' : 'Sin precio fijo: se cobra la suma de sus trabajos.') %><%= s.incluye_repuestos ? ' Incluye los repuestos.' : ' Los repuestos se cobran aparte.' %></div>
     </section>
 
     <section class="card">
@@ -158,7 +163,14 @@
             <% h.tipos(false).forEach(t => { %><option value="<%= t.key %>" <%= s.tipo_equipo === t.key ? 'selected' : '' %>><%= t.nombre %></option><% }) %>
           </select>
         </label>
-        <label>Precio fijo <span class="muted small">(vacío = suma de trabajos)</span><input type="number" name="precio" value="<%= s.precio ?? '' %>" min="0" step="any" inputmode="decimal"></label>
+        <fieldset style="border:1px solid var(--linea,#e6eaee);border-radius:10px;padding:10px 12px;margin:6px 0">
+          <legend class="small"><b>Precio desglosado</b></legend>
+          <input type="hidden" name="precio_form" value="1">
+          <label>Repuestos: precio fijo al público, con IGV (S/) <span class="muted small">(vacío = usar precio fijo total)</span><input type="number" name="precio_repuestos" value="<%= s.precio_repuestos ?? '' %>" min="0" step="any" inputmode="decimal"></label>
+          <label>Descuento de mano de obra (S/)<input type="number" name="descuento_mo" value="<%= s.descuento_mo ?? '' %>" min="0" step="any" inputmode="decimal"></label>
+          <p class="muted small">Mano de obra = horas de las tareas × <%= h.dinero(tarifaPaq) %> (Ajustes: tarifa_paquetes). El precio se calcula solo.</p>
+        </fieldset>
+        <% if (!desglose) { %><label>Precio fijo total <span class="muted small">(vacío = suma de trabajos)</span><input type="number" name="precio" value="<%= s.precio ?? '' %>" min="0" step="any" inputmode="decimal"></label><% } else { %><input type="hidden" name="precio" value="<%= s.precio ?? '' %>"><% } %>
         <label class="check"><input type="checkbox" name="incluye_repuestos" value="1" <%= s.incluye_repuestos ? 'checked' : '' %>> Incluye repuestos <span class="muted small">(las piezas del servicio entran a la orden a S/ 0, solo para el stock)</span></label>
         <label>Proveedor de sus repuestos <span class="muted small">(en la orden se usa primero su producto de Kuranko)</span>
           <select name="proveedor"><option value="">El que tenga stock</option><% ['eBike Motor Centre', 'Black Bearing'].forEach(pv => { %><option <%= s.proveedor === pv ? 'selected' : '' %>><%= pv %></option><% }) %></select>

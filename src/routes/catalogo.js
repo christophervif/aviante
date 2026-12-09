@@ -4,6 +4,7 @@ const db = require('../db');
 const h = require('../helpers');
 const config = require('../config');
 const stock = require('../stock');
+const Precio = require('../precio-paquete');
 
 const router = express.Router();
 const txt = (v) => {
@@ -114,7 +115,9 @@ router.get('/catalogo/:id', async (req, res) => {
         ($1 IN (mo.preventivo_id, mo.upgrade_id, mo.overhaul_id)) AS principal
       FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id
       WHERE mo.activo AND ma.activo ORDER BY ma.orden, ma.nombre, mo.orden, mo.nombre`, [s.id]);
-    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo, factor, piezasRep, modelosWeb });
+    const desglose = await Precio.desglose(s.id);
+    const tarifaPaq = await Precio.tarifaPaquetes();
+    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo, factor, piezasRep, modelosWeb, desglose, tarifaPaq });
   }
   const paquetes = await db.many(`SELECT p.id, p.nombre FROM paquete_trabajos pt JOIN catalogo_servicios p ON p.id = pt.paquete_id
                                   WHERE pt.trabajo_id = $1 ORDER BY p.orden`, [s.id]);
@@ -142,6 +145,12 @@ router.post('/catalogo/:id', async (req, res) => {
       if (ids.length) await db.query('INSERT INTO paquete_modelos_web (paquete_id, modelo_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING', [s.id, ids]);
     }
   }
+  if ('precio_form' in b) {
+    await db.query('UPDATE catalogo_servicios SET precio_repuestos = $2, descuento_mo = $3 WHERE id = $1',
+      [s.id, numONull(b.precio_repuestos), numONull(b.descuento_mo)]);
+    await Precio.recalcular(s.id);
+  }
+  if (s.tipo === 'trabajo') await Precio.recalcular();
   require('./web').limpiarCache();
   req.flash('ok', 'Guardado.');
   res.redirect(volver(s));
@@ -202,6 +211,8 @@ router.post('/catalogo/:id/trabajos', async (req, res) => {
        VALUES ($1, $2, (SELECT COALESCE(max(orden),0)+1 FROM paquete_trabajos WHERE paquete_id = $1))
        ON CONFLICT DO NOTHING`, [s.id, trabajoId]);
   }
+  await Precio.recalcular();
+  require('./web').limpiarCache();
   res.redirect(volver(s, '#trabajos'));
 });
 
@@ -210,6 +221,8 @@ router.post('/catalogo/:id/trabajos/:tid/horas', async (req, res) => {
   const s = await cargar(req, res);
   if (!s) return;
   await db.query('UPDATE paquete_trabajos SET horas = $3 WHERE paquete_id = $1 AND trabajo_id = $2', [s.id, idDe(req.params.tid) || 0, numONull(req.body.horas)]);
+  await Precio.recalcular();
+  require('./web').limpiarCache();
   res.redirect(volver(s, '#trabajos'));
 });
 
@@ -217,6 +230,8 @@ router.post('/catalogo/:id/trabajos/:tid/quitar', async (req, res) => {
   const s = await cargar(req, res);
   if (!s) return;
   await db.query('DELETE FROM paquete_trabajos WHERE paquete_id = $1 AND trabajo_id = $2', [s.id, idDe(req.params.tid) || 0]);
+  await Precio.recalcular();
+  require('./web').limpiarCache();
   res.redirect(volver(s, '#trabajos'));
 });
 
@@ -235,6 +250,8 @@ router.post('/catalogo/:id/trabajos/:tid/mover', async (req, res) => {
       }
     });
   }
+  await Precio.recalcular();
+  require('./web').limpiarCache();
   res.redirect(volver(s, '#trabajos'));
 });
 
