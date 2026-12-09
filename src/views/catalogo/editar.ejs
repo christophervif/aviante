@@ -83,6 +83,7 @@
           <legend class="small"><b>Web aviante.pe</b></legend>
           <input type="hidden" name="web_form" value="1">
           <label class="check"><input type="checkbox" name="web_publicar" value="1" <%= s.web_publicar ? 'checked' : '' %>> Publicar en la web <span class="muted small">(precio y "qué incluye"; nunca horas, costos ni proveedor)</span></label>
+          <label>Nombre en la web <span class="muted small">(vacío = Mantenimiento / Upgrade / Overhaul / Diagnóstico)</span><input name="web_nombre" value="<%= s.web_nombre || '' %>" placeholder="Ej.: Mantenimiento Básico"></label>
           <label>Qué incluye <span class="muted small">(para el cliente, una línea por punto; vacío = texto estándar de la web)</span><textarea name="web_descripcion" rows="4"><%= s.web_descripcion || '' %></textarea></label>
         </fieldset>
         <div class="fila-entre">

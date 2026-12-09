@@ -109,7 +109,12 @@ router.get('/catalogo/:id', async (req, res) => {
     }
     const piezasRep = (await db.many(`SELECT r.id, r.nombre, r.generico, (SELECT string_agg(c.codigo, ' ') FROM repuesto_codigos c WHERE c.repuesto_id = r.id) AS codigos
                                        FROM repuestos r ORDER BY r.nombre`));
-    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo, factor, piezasRep });
+    const modelosWeb = await db.many(`SELECT mo.id, ma.nombre AS marca, mo.nombre,
+        EXISTS (SELECT 1 FROM paquete_modelos_web w WHERE w.paquete_id = $1 AND w.modelo_id = mo.id) AS marcado,
+        ($1 IN (mo.preventivo_id, mo.upgrade_id, mo.overhaul_id)) AS principal
+      FROM motor_modelos mo JOIN motor_marcas ma ON ma.id = mo.marca_id
+      WHERE mo.activo AND ma.activo ORDER BY ma.orden, ma.nombre, mo.orden, mo.nombre`, [s.id]);
+    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo, factor, piezasRep, modelosWeb });
   }
   const paquetes = await db.many(`SELECT p.id, p.nombre FROM paquete_trabajos pt JOIN catalogo_servicios p ON p.id = pt.paquete_id
                                   WHERE pt.trabajo_id = $1 ORDER BY p.orden`, [s.id]);
@@ -129,8 +134,13 @@ router.post('/catalogo/:id', async (req, res) => {
       s.tipo === 'paquete' && b.incluye_repuestos === '1',
       'proveedor' in b, ['eBike Motor Centre', 'Black Bearing'].includes(b.proveedor) ? b.proveedor : null]);
   if ('web_form' in b) {
-    await db.query('UPDATE catalogo_servicios SET web_publicar = $2, web_descripcion = $3 WHERE id = $1',
-      [s.id, b.web_publicar === '1', txt(b.web_descripcion)]);
+    await db.query('UPDATE catalogo_servicios SET web_publicar = $2, web_descripcion = $3, web_nombre = $4 WHERE id = $1',
+      [s.id, b.web_publicar === '1', txt(b.web_descripcion), txt(b.web_nombre)]);
+    if ('web_modelos_form' in b) {
+      const ids = [].concat(b.web_modelos || []).map(idDe).filter(Boolean);
+      await db.query('DELETE FROM paquete_modelos_web WHERE paquete_id = $1', [s.id]);
+      if (ids.length) await db.query('INSERT INTO paquete_modelos_web (paquete_id, modelo_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING', [s.id, ids]);
+    }
   }
   require('./web').limpiarCache();
   req.flash('ok', 'Guardado.');

@@ -168,7 +168,19 @@
           <legend class="small"><b>Web aviante.pe</b></legend>
           <input type="hidden" name="web_form" value="1">
           <label class="check"><input type="checkbox" name="web_publicar" value="1" <%= s.web_publicar ? 'checked' : '' %>> Publicar en la web <span class="muted small">(precio y "qué incluye"; nunca horas, costos ni proveedor)</span></label>
+          <label>Nombre en la web <span class="muted small">(vacío = Mantenimiento / Upgrade / Overhaul / Diagnóstico)</span><input name="web_nombre" value="<%= s.web_nombre || '' %>" placeholder="Ej.: Mantenimiento Básico"></label>
           <label>Qué incluye <span class="muted small">(para el cliente, una línea por punto; vacío = texto estándar de la web)</span><textarea name="web_descripcion" rows="4"><%= s.web_descripcion || '' %></textarea></label>
+          <details class="small" <%= modelosWeb.some(m => m.marcado) ? 'open' : '' %>>
+            <summary>Subir también a la web en estos modelos <span class="muted">(<%= modelosWeb.filter(m => m.marcado).length %>)</span></summary>
+            <input type="hidden" name="web_modelos_form" value="1">
+            <p class="muted small">Para ofrecer este paquete como opción adicional (por ejemplo Básico junto al Plus). Los modelos que ya lo tienen como principal en Marcas y modelos no hace falta marcarlos.</p>
+            <div style="columns:2;column-gap:16px;max-height:260px;overflow:auto">
+              <% let mAnt = ''; modelosWeb.forEach(m => { %><% if (m.marca !== mAnt) { mAnt = m.marca; %><div style="break-inside:avoid;font-weight:700;margin-top:6px"><%= m.marca %></div><% } %>
+                <label class="check" style="break-inside:avoid"><input type="checkbox" name="web_modelos" value="<%= m.id %>" <%= m.marcado ? 'checked' : '' %> <%= m.principal ? 'disabled' : '' %>> <%= m.nombre %><%= m.principal ? ' (principal)' : '' %></label>
+              <% }) %>
+            </div>
+          </details>
+          <p class="small"><a href="https://aviante.pe/servicios/?actualizar" target="_blank" rel="noopener">Actualizar la web ahora ↗</a> <span class="muted">(la web también se actualiza sola cada 10 min)</span></p>
         </fieldset>
         <label>Descripción <span class="muted small">(motores, tiempos…)</span><textarea name="descripcion" rows="3"><%= s.descripcion || '' %></textarea></label>
         <div class="fila-entre">
