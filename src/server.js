@@ -68,6 +68,7 @@ app.get('/salud', (req, res) => res.json({ ok: true }));
 // Rutas públicas
 auth.rutas(app);
 app.use(require('./routes/publico'));
+app.use(require('./routes/web')); // /api/catalogo-web para aviante.pe
 
 // Todo lo demás requiere sesión
 app.use(auth.requireLogin);

@@ -79,6 +79,12 @@
         </div>
         <p class="muted small">Si tiene horas, se cobra horas × tarifa. Si solo tiene valor fijo, se cobra ese valor.</p>
         <label>Qué incluye <span class="muted small">(opcional, para el equipo de trabajo)</span><textarea name="descripcion" rows="3"><%= s.descripcion || '' %></textarea></label>
+        <fieldset class="web-aviante" style="border:1px solid var(--linea,#e6eaee);border-radius:10px;padding:10px 12px;margin:6px 0">
+          <legend class="small"><b>Web aviante.pe</b></legend>
+          <input type="hidden" name="web_form" value="1">
+          <label class="check"><input type="checkbox" name="web_publicar" value="1" <%= s.web_publicar ? 'checked' : '' %>> Publicar en la web <span class="muted small">(precio y "qué incluye"; nunca horas, costos ni proveedor)</span></label>
+          <label>Qué incluye <span class="muted small">(para el cliente, una línea por punto; vacío = texto estándar de la web)</span><textarea name="web_descripcion" rows="4"><%= s.web_descripcion || '' %></textarea></label>
+        </fieldset>
         <div class="fila-entre">
           <label class="check"><input type="checkbox" name="activo" value="1" <%= s.activo ? 'checked' : '' %>> Activo</label>
           <button class="btn btn-accent" type="submit">Guardar</button>

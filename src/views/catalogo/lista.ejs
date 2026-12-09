@@ -32,7 +32,7 @@
       <% grupo.forEach(s => { const hrs = s.tipo === 'paquete' ? s.horas_paquete : s.horas; %>
         <div class="item item-catalogo <%= s.activo ? '' : 'inactivo' %>">
           <a class="item-principal" href="/catalogo/<%= s.id %>">
-            <b><%= s.nombre %></b><% if (!s.activo) { %> <span class="pill pill-gris">Oculto</span><% } %>
+            <b><%= s.nombre %></b><% if (!s.activo) { %> <span class="pill pill-gris">Oculto</span><% } %><% if (s.web_publicar && s.activo) { %> <span class="pill">Web</span><% } %>
             <div class="muted small">
               <%= s.tipo_equipo ? h.tipoLabel(s.tipo_equipo) : 'Cualquier equipo' %>
               <% if (s.tipo === 'paquete') { %> · <%= s.n_trabajos %> trabajo<%= s.n_trabajos === 1 ? '' : 's' %><% } %>

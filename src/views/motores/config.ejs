@@ -61,6 +61,7 @@
                   </select>
                   <input name="nota" value="<%= mo.nota || '' %>" placeholder="Nota (opcional)" aria-label="Nota">
                   <label class="check"><input type="checkbox" name="activo" value="1" <%= mo.activo ? 'checked' : '' %>></label>
+                  <input type="hidden" name="web_form" value="1"><label class="check small" title="Mostrar este modelo en aviante.pe/servicios"><input type="checkbox" name="web_publicar" value="1" <%= mo.web_publicar !== false ? 'checked' : '' %>> Web</label>
                   <span class="fila">
                     <button class="btn btn-sm" type="submit">Guardar</button>
                     <a class="btn-x" href="/config/motores/modelos/<%= mo.id %>/eliminar" title="Eliminar" aria-label="Eliminar modelo <%= mo.nombre %>">×</a>

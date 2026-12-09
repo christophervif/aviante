@@ -336,6 +336,8 @@ router.post('/config/motores/modelos/:id', requireAdmin, async (req, res) => {
         'upgrade_id' in b, idDe(b.upgrade_id),
         'precio_mantenimiento' in b, precioDe(b.precio_mantenimiento), 'precio_upgrade' in b, precioDe(b.precio_upgrade),
         'precio_overhaul' in b, precioDe(b.precio_overhaul)]);
+      if ('web_form' in b) await db.query('UPDATE motor_modelos SET web_publicar = $2 WHERE id = $1', [id, b.web_publicar === '1']);
+      require('./web').limpiarCache();
       req.flash('ok', 'Modelo actualizado.');
     } catch (e) { req.flash('error', 'Ya existe un modelo con ese nombre en la marca.'); }
   }

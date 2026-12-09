@@ -128,6 +128,11 @@ router.post('/catalogo/:id', async (req, res) => {
       s.tipo === 'paquete' ? null : numONull(b.horas), numONull(b.precio), txt(b.descripcion), b.activo === '1',
       s.tipo === 'paquete' && b.incluye_repuestos === '1',
       'proveedor' in b, ['eBike Motor Centre', 'Black Bearing'].includes(b.proveedor) ? b.proveedor : null]);
+  if ('web_form' in b) {
+    await db.query('UPDATE catalogo_servicios SET web_publicar = $2, web_descripcion = $3 WHERE id = $1',
+      [s.id, b.web_publicar === '1', txt(b.web_descripcion)]);
+  }
+  require('./web').limpiarCache();
   req.flash('ok', 'Guardado.');
   res.redirect(volver(s));
 });
