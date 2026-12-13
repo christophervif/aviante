@@ -23,6 +23,10 @@ const idDe = (v) => {
 const categoriaValida = (c) => (h.CATEGORIAS.some((x) => x.key === c) ? c : 'reparacion');
 const tipoONull = (t) => (h.tipo(t) ? t : null);
 
+
+// El paquete cambió (tareas o repuestos): su "Qué incluye" de la web puede estar desactualizado
+const marcarCambio = (id) => db.query('UPDATE catalogo_servicios SET web_desc_cambios = TRUE WHERE id = $1', [id]);
+
 /* ---------- Listado ---------- */
 
 router.get('/catalogo', async (req, res) => {
@@ -137,7 +141,7 @@ router.post('/catalogo/:id', async (req, res) => {
       s.tipo === 'paquete' && b.incluye_repuestos === '1',
       'proveedor' in b, ['eBike Motor Centre', 'Black Bearing'].includes(b.proveedor) ? b.proveedor : null]);
   if ('web_form' in b) {
-    await db.query('UPDATE catalogo_servicios SET web_publicar = $2, web_descripcion = $3, web_nombre = $4 WHERE id = $1',
+    await db.query('UPDATE catalogo_servicios SET web_publicar = $2, web_descripcion = $3, web_nombre = $4, web_desc_cambios = CASE WHEN web_descripcion IS DISTINCT FROM $3 THEN FALSE ELSE web_desc_cambios END WHERE id = $1',
       [s.id, b.web_publicar === '1', txt(b.web_descripcion), txt(b.web_nombre)]);
     if ('web_modelos_form' in b) {
       const ids = [].concat(b.web_modelos || []).map(idDe).filter(Boolean);
@@ -192,6 +196,32 @@ router.post('/catalogo/:id/duplicar', async (req, res) => {
   res.redirect(`/catalogo/${nuevo}`);
 });
 
+
+// "Qué incluye" de la web escrito por la IA a partir de las tareas y repuestos del paquete
+router.post('/catalogo/:id/web-ia', async (req, res) => {
+  const s = await cargar(req, res);
+  if (!s) return;
+  try {
+    const tareas = (await db.many(`SELECT t.nombre FROM paquete_trabajos pt JOIN catalogo_servicios t ON t.id = pt.trabajo_id
+                                   WHERE pt.paquete_id = $1 ORDER BY pt.orden, t.id`, [s.id])).map((x) => x.nombre);
+    const piezas = (await db.many('SELECT nombre, cantidad FROM catalogo_items WHERE servicio_id = $1 ORDER BY id', [s.id]))
+      .map((x) => ({ pieza: String(x.nombre).replace(/\s*\([A-Z0-9-]+\)\s*$/, '').replace(/\b(Black Bearing|EMC|eBike Motor Centre)\b/gi, '').trim(), cantidad: Number(x.cantidad) }));
+    const n = String(s.nombre || '').toLowerCase();
+    const servicio = n.startsWith('overhaul') ? 'Overhaul' : n.startsWith('upgrade') ? 'Upgrade' : n.startsWith('mantenimiento') ? 'Mantenimiento preventivo' : s.categoria;
+    const texto = await require('../ia').generarQueIncluye({
+      servicio, nombre_en_la_web: s.web_nombre || null, nombre_interno: String(s.nombre).replace(/·\s*(EMC|Black Bearing)\s*$/i, '').trim(),
+      tareas, repuestos: piezas, repuestos_incluidos_en_el_precio: !!s.incluye_repuestos,
+    });
+    if (!texto) throw new Error('La IA no devolvió texto.');
+    await db.query('UPDATE catalogo_servicios SET web_descripcion = $2, web_desc_cambios = FALSE WHERE id = $1', [s.id, texto]);
+    require('./web').limpiarCache();
+    req.flash('ok', 'Texto "Qué incluye" actualizado con IA. Revísalo y corrígelo si hace falta.');
+  } catch (e) {
+    req.flash('error', e.message);
+  }
+  res.redirect(volver(s));
+});
+
 /* ---------- Trabajos de un paquete ---------- */
 
 router.post('/catalogo/:id/trabajos', async (req, res) => {
@@ -210,6 +240,7 @@ router.post('/catalogo/:id/trabajos', async (req, res) => {
       `INSERT INTO paquete_trabajos (paquete_id, trabajo_id, orden)
        VALUES ($1, $2, (SELECT COALESCE(max(orden),0)+1 FROM paquete_trabajos WHERE paquete_id = $1))
        ON CONFLICT DO NOTHING`, [s.id, trabajoId]);
+    await marcarCambio(s.id);
   }
   await Precio.recalcular();
   require('./web').limpiarCache();
@@ -230,6 +261,7 @@ router.post('/catalogo/:id/trabajos/:tid/quitar', async (req, res) => {
   const s = await cargar(req, res);
   if (!s) return;
   await db.query('DELETE FROM paquete_trabajos WHERE paquete_id = $1 AND trabajo_id = $2', [s.id, idDe(req.params.tid) || 0]);
+  await marcarCambio(s.id);
   await Precio.recalcular();
   require('./web').limpiarCache();
   res.redirect(volver(s, '#trabajos'));
@@ -275,6 +307,7 @@ router.post('/catalogo/:id/items', async (req, res) => {
           [s.id, r.nombre + (r.codigo ? ` (${r.codigo})` : ''), cant, r.id]);
       }
     }
+    await marcarCambio(s.id);
     return res.redirect(volver(s, '#kit'));
   }
   let sku = txt(b.sku);
@@ -297,6 +330,7 @@ router.post('/catalogo/:id/items', async (req, res) => {
     await db.query('INSERT INTO catalogo_items (servicio_id, sku, nombre, cantidad, precio_ref) VALUES ($1,$2,$3,$4,$5)',
       [s.id, sku, nombre, cantidad, precio]);
   }
+  await marcarCambio(s.id);
   res.redirect(volver(s, '#kit'));
 });
 
@@ -305,6 +339,7 @@ router.post('/catalogo/:id/items/:iid', async (req, res) => {
   if (!s) return;
   await db.query('UPDATE catalogo_items SET cantidad = $3 WHERE id = $1 AND servicio_id = $2',
     [idDe(req.params.iid) || 0, s.id, Math.max(numONull(req.body.cantidad) || 1, 0.01)]);
+  await marcarCambio(s.id);
   res.redirect(volver(s, '#kit'));
 });
 
@@ -312,6 +347,7 @@ router.post('/catalogo/:id/items/:iid/eliminar', async (req, res) => {
   const s = await cargar(req, res);
   if (!s) return;
   await db.query('DELETE FROM catalogo_items WHERE id = $1 AND servicio_id = $2', [idDe(req.params.iid) || 0, s.id]);
+  await marcarCambio(s.id);
   res.redirect(volver(s, '#kit'));
 });
 

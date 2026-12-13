@@ -105,4 +105,47 @@ function reclamoDe(r, orig, s) {
   };
 }
 
-module.exports = { disponible, mejorarTextos };
+
+// "Qué incluye" para la web a partir de las tareas y repuestos de un paquete del catálogo
+const INSTRUCCIONES_WEB = `Eres el redactor de la web de Aviante e-Motor Center (Lima, Perú), taller de motores de e-bike.
+Recibes en JSON un paquete de servicio: tipo de servicio, nombre, tareas que hace el mecánico y repuestos que se cambian.
+Escribe la lista "Qué incluye" que verá el cliente en la web.
+
+Reglas:
+- Español de Perú, claro y cercano. Entre 5 y 10 líneas; cada línea es un punto corto (máximo ~12 palabras), sin viñetas ni numeración.
+- Usa SOLO la información recibida: no agregues tareas ni piezas que no estén. Agrupa piezas parecidas (por ejemplo, "Rodamientos nuevos del eje de pedalier y de apoyo", "Retenes, O-rings y seguros nuevos").
+- NUNCA pongas códigos o números de pieza, proveedores (EMC, eBike Motor Centre, Black Bearing u otros), horas, precios, tiempos de entrega ni garantía (la web los agrega aparte).
+- Menciona las piezas importantes que se cambian (ruedas libres/embragues, correa, bujes reforzados, empaques) si están en los repuestos.
+- Empieza por el diagnóstico o lectura de errores si está en las tareas y termina con el armado/prueba final y el informe técnico si están.
+- Devuelve SOLO las líneas, separadas por saltos de línea, sin texto adicional.`;
+
+async function generarQueIncluye(paquete) {
+  if (!disponible()) throw new Error('Falta configurar ANTHROPIC_API_KEY en Railway.');
+  const r = await fetch(API_URL, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': process.env.ANTHROPIC_API_KEY,
+      'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01',
+    },
+    body: JSON.stringify({
+      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+      max_tokens: 800,
+      system: INSTRUCCIONES_WEB,
+      messages: [{ role: 'user', content: JSON.stringify(paquete, null, 2) }],
+    }),
+    signal: AbortSignal.timeout(60000),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = data && data.error && data.error.message ? data.error.message : `Error ${r.status}`;
+    throw new Error(`La API de Claude respondió: ${msg}`);
+  }
+  const texto = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+  // Limpieza de seguridad: sin viñetas, sin códigos tipo PLB20121 / EM-001-SHIM, sin proveedores
+  return texto.split(/\r?\n/)
+    .map((l) => l.replace(/^[-•*·\d.)\s]+/, '').replace(/\b(PL[A-Z]{0,4}\d{3,}[A-Z]?|BROM\d+|EM-\d{3}-[A-Z]+)\b/g, '').replace(/\b(EMC|eBike Motor Centre|Black Bearing)\b/gi, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim())
+    .filter(Boolean).slice(0, 12).join('\n');
+}
+
+module.exports = { disponible, mejorarTextos, generarQueIncluye };

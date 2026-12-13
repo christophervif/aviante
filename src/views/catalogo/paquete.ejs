@@ -182,6 +182,11 @@
           <label class="check"><input type="checkbox" name="web_publicar" value="1" <%= s.web_publicar ? 'checked' : '' %>> Publicar en la web <span class="muted small">(precio y "qué incluye"; nunca horas, costos ni proveedor)</span></label>
           <label>Nombre en la web <span class="muted small">(vacío = Mantenimiento / Upgrade / Overhaul / Diagnóstico)</span><input name="web_nombre" value="<%= s.web_nombre || '' %>" placeholder="Ej.: Mantenimiento Básico"></label>
           <label>Qué incluye <span class="muted small">(para el cliente, una línea por punto; vacío = texto estándar de la web)</span><textarea name="web_descripcion" rows="4"><%= s.web_descripcion || '' %></textarea></label>
+          <% const iaActivo = s.web_desc_cambios || !s.web_descripcion; %>
+          <div class="fila-entre" style="gap:8px;align-items:center">
+            <span class="small <%= s.web_desc_cambios ? 'txt-rojo' : 'muted' %>"><%= s.web_desc_cambios ? 'El paquete cambió (tareas o repuestos): el texto puede estar desactualizado.' : (s.web_descripcion ? 'Texto al día con el paquete.' : 'Sin texto: la web usa el estándar.') %></span>
+            <button class="btn btn-sm <%= iaActivo ? 'btn-accent' : '' %>" type="submit" formaction="/catalogo/<%= s.id %>/web-ia" formnovalidate <%= iaActivo ? '' : 'disabled' %> title="Escribe el texto con IA a partir de las tareas y repuestos">Regenerar con IA</button>
+          </div>
           <details class="small" <%= modelosWeb.some(m => m.marcado) ? 'open' : '' %>>
             <summary>Subir también a la web en estos modelos <span class="muted">(<%= modelosWeb.filter(m => m.marcado).length %>)</span></summary>
             <input type="hidden" name="web_modelos_form" value="1">
