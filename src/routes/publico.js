@@ -3,6 +3,8 @@ const express = require('express');
 const Ordenes = require('../ordenes');
 const db = require('../db');
 const config = require('../config');
+const MarcaAgua = require('../marca-agua');
+const h = require('../helpers');
 
 const router = express.Router();
 
@@ -82,12 +84,20 @@ router.get('/t/:token/fotos/:fid', async (req, res) => {
   const token = String(req.params.token || '');
   if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return res.status(404).end();
   const f = await db.one(
-    `SELECT f.datos, f.mime FROM orden_fotos f JOIN ordenes o ON o.id = f.orden_id
+    `SELECT f.id, f.orden_id, f.datos, f.mime, f.etapa FROM orden_fotos f JOIN ordenes o ON o.id = f.orden_id
      WHERE o.token = $1 AND f.id = $2 AND f.visible_cliente`, [token, parseInt(req.params.fid, 10) || 0]);
   if (!f) return res.status(404).end();
-  res.set('Content-Type', f.mime);
+  // Marca de agua de Aviante (no en las capturas de WhatsApp, que son mensajes del cliente)
+  let datos = f.datos;
+  let mime = f.mime;
+  if (f.etapa !== 'whatsapp') {
+    const r = await MarcaAgua.aplicar(f.datos, { numero: h.numeroOrden(f.orden_id), clave: `${f.id}:${f.datos.length}` });
+    datos = r.datos;
+    mime = r.mime || f.mime;
+  }
+  res.set('Content-Type', mime);
   res.set('Cache-Control', 'private, max-age=86400');
-  res.send(f.datos);
+  res.send(datos);
 });
 
 module.exports = router;

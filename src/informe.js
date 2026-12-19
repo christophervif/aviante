@@ -71,14 +71,22 @@ function firma(o) {
 // Foto para el PDF: la mejor calidad posible (hasta ~600 ppp, nunca más grande que la original)
 // sin pasarse del peso que le toca (el PDF completo apunta a unos 4 MB, repartidos entre las fotos).
 const PESO_PDF_FOTOS = 3.8 * 1024 * 1024;
-async function fotoLiviana(datos, anchoPt, altoPt, maxBytes = Infinity) {
+async function fotoLiviana(datos, anchoPt, altoPt, maxBytes = Infinity, conMarca = false, numero = '') {
   try {
     const sharp = require('sharp');
     const jpeg = { quality: 88, chromaSubsampling: '4:4:4', optimiseCoding: true };
     // 1) Se reduce una sola vez al tamaño máximo útil (~600 ppp)
-    const { data, info } = await sharp(datos).rotate()
+    let { data, info } = await sharp(datos).rotate()
       .resize(Math.round(anchoPt * 600 / 72), Math.round(altoPt * 600 / 72), { fit: 'inside', withoutEnlargement: true })
       .raw().toBuffer({ resolveWithObject: true });
+    // Marca de agua «AVIANTE OS-xxxx» al centro, ya en el tamaño final
+    if (conMarca) {
+      const capa = await require('./marca-agua').capa(info.width, info.height, numero);
+      if (capa) {
+        ({ data, info } = await sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } })
+          .composite([capa]).raw().toBuffer({ resolveWithObject: true }));
+      }
+    }
     const crudo = () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
     let salida = await crudo().jpeg(jpeg).toBuffer();
     // 2) Si se pasa de su parte del peso, se achica lo justo (sin bajar de ~150 ppp)
@@ -253,7 +261,7 @@ async function generarPDF(o, contenido) {
         const yImg = y + (altoImg - ih) / 2;
         if (iw < cw - 1 || ih < altoImg - 1) doc.roundedRect(x0, y, cw, altoImg, 4).fill(C.niebla); // fondo del marco
         try {
-          doc.image(await fotoLiviana(f.datos, iw, ih, pesoFoto), x, yImg, { width: iw, height: ih });
+          doc.image(await fotoLiviana(f.datos, iw, ih, pesoFoto, f.etapa !== 'whatsapp', o.numero), x, yImg, { width: iw, height: ih });
         } catch (e) {
           doc.rect(x, yImg, iw, ih).fill(C.niebla);
         }
