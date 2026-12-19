@@ -16,7 +16,7 @@ const hayMarca = !!(ATLAS && META);
 
 // Copias ya marcadas en memoria (las mismas fotos se piden varias veces: galería, ampliar, informe)
 const cache = new Map();
-const MAX_CACHE = 60 * 1024 * 1024;
+const MAX_CACHE = 20 * 1024 * 1024; // ~20 MB: suficiente para las fotos de las órdenes que se están viendo
 let enCache = 0;
 function guardarCache(clave, buf) {
   if (buf.length > 8 * 1024 * 1024) return;

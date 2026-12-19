@@ -5,6 +5,10 @@ const express = require('express');
 const session = require('express-session');
 const PgSession = require('connect-pg-simple')(session);
 
+// Las imágenes (fotos, marca de agua, PDF) se procesan sin dejar copias en memoria:
+// así el servidor no se queda con RAM ocupada después de armar un informe (Railway cobra la RAM).
+try { require('sharp').cache(false); } catch (e) { /* sin sharp */ }
+
 const db = require('./db');
 const { migrate } = require('./migrate');
 const auth = require('./auth');
