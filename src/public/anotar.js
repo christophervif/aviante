@@ -26,7 +26,7 @@
   try { marcas = JSON.parse(ed.dataset.marcas || '[]'); } catch { marcas = []; }
   const historial = [];
   let seleccion = -1;
-  let dibujando = true;
+  let dibujando = false; // «Marcar» siempre empieza apagado
 
   /* ---------- Guardado automático ---------- */
   let timer = null;
@@ -128,6 +128,7 @@
       panelTexto.value = marcas[i].texto || '';
       panel.dataset.i = i;
       panel.hidden = false;
+      seguirTeclado(true);
       panelTexto.focus({ preventScroll: true });
     } else {
       const ta = lista.children[i] && lista.children[i].querySelector('textarea');
@@ -137,7 +138,32 @@
   function cerrarPanel() {
     panel.hidden = true;
     panelTexto.blur();
+    seguirTeclado(false);
   }
+
+  // En el iPhone el teclado tapa lo que está fijo abajo de la pantalla: el panel se sube
+  // justo encima del teclado usando el área visible real (visualViewport).
+  const vv = window.visualViewport;
+  function ubicarPanel() {
+    if (!vv || panel.hidden) return;
+    const tapado = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    panel.style.transform = tapado > 0 ? `translateY(${-tapado}px)` : '';
+  }
+  function seguirTeclado(on) {
+    if (!vv) return;
+    if (on) {
+      vv.addEventListener('resize', ubicarPanel);
+      vv.addEventListener('scroll', ubicarPanel);
+      ubicarPanel();
+      // el teclado tarda en abrir: se vuelve a ubicar cuando termina de aparecer
+      setTimeout(ubicarPanel, 150); setTimeout(ubicarPanel, 400);
+    } else {
+      vv.removeEventListener('resize', ubicarPanel);
+      vv.removeEventListener('scroll', ubicarPanel);
+      panel.style.transform = '';
+    }
+  }
+  panelTexto.addEventListener('focus', () => { seguirTeclado(true); });
   panelTexto.addEventListener('input', () => {
     const i = Number(panel.dataset.i);
     if (!marcas[i]) return;
@@ -273,7 +299,7 @@
     e.addEventListener(e.tagName === 'TEXTAREA' ? 'input' : 'change', guardar);
   });
 
-  ponerModo(marcas.length === 0); // si la foto ya tiene marcas, empieza sin marcar
+  ponerModo(false); // siempre empieza sin marcar: se activa con «Marcar»
   pintar();
   pintarLista();
 })();

@@ -43,7 +43,19 @@
 <% if (o.ventas_registrado_en) { %>
   <div class="flash flash-ok">Registrado en el sistema de ventas el <%= h.fecha(o.ventas_registrado_en, true) %><%= o.ventas_registrado_por_nombre ? ' por ' + o.ventas_registrado_por_nombre : '' %>.</div>
 <% } else if (tieneLineas && ['listo', 'entregado'].includes(o.estado)) { %>
-  <div class="flash flash-aviso">Falta registrar los repuestos y la mano de obra en el sistema de ventas. <a href="/ordenes/<%= o.id %>/resumen">Ver resumen</a></div>
+  <%
+    // Qué falta pasar al sistema de ventas, según lo que tiene la orden
+    const tv = o.totales;
+    const faltan = [];
+    if (o.servicios.length) faltan.push(`la mano de obra (${h.dinero(tv.servicios)})`);
+    if (o.repuestos.length) faltan.push(`${o.repuestos.length === 1 ? 'el repuesto' : 'los ' + o.repuestos.length + ' repuestos'} (${h.dinero(tv.repuestos)})`);
+    let textoVentas = 'Falta registrar en el sistema de ventas ' + faltan.join(' y ');
+    if (tv.descuento) textoVentas += `, con un descuento de ${h.dinero(tv.descuento)}. Total a registrar: ${h.dinero(tv.total)}`;
+    textoVentas += '.';
+    if (!o.repuestos.length) textoVentas += ' Esta orden no tiene repuestos.';
+    else if (!o.servicios.length) textoVentas += ' Esta orden no tiene mano de obra.';
+  %>
+  <div class="flash flash-aviso"><%= textoVentas %> <a href="/ordenes/<%= o.id %>/resumen">Ver resumen</a></div>
 <% } %>
 
 <div class="dos-col">

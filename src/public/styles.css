@@ -68,7 +68,7 @@ code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; 
 .main { max-width: 1180px; margin: 0 auto; padding: 1rem; }
 .main-angosto { max-width: 560px; margin-left: auto; margin-right: auto; }
 .encabezado { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: .75rem; margin: .25rem 0 1rem; }
-.dos-col { display: grid; gap: 1rem; }
+.dos-col { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 .col-principal, .col-lateral { display: grid; gap: 1rem; align-content: start; }
 @media (min-width: 900px) {
   .dos-col { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); align-items: start; }
@@ -910,3 +910,18 @@ td.sv-guardado { background: #e3f4ea; transition: background .3s; }
 .mm-just { color: var(--esmeralda-osc, #037A58); }
 .lt-horas { display: inline-flex; align-items: center; gap: .25rem; }
 .lt-horas input { width: 4.2rem; padding: .2rem .3rem; font-size: .85rem; }
+
+/* Celular: los botones de paquetes sugeridos no deben ensanchar la página */
+.sugeridos form.inline { max-width: 100%; min-width: 0; }
+.btn-sugerido { white-space: normal; text-align: left; max-width: 100%; line-height: 1.3; }
+.panel-marca { transition: transform .12s ease-out; }
+select, input, textarea { max-width: 100%; }
+.col-principal, .col-lateral { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+/* Celular: las filas de repuestos y trabajos se ajustan al ancho de la pantalla */
+.linea { grid-template-columns: minmax(0, 1fr) auto auto; }
+.linea-desc { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 639px) {
+  .linea-rep { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .rep-edit { min-width: 0; }
+  .rep-edit input, .rep-edit input[name="precio_unit"] { width: auto; flex: 1 1 0; min-width: 48px; }
+}
