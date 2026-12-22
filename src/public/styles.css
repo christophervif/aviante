@@ -925,3 +925,11 @@ select, input, textarea { max-width: 100%; }
   .rep-edit { min-width: 0; }
   .rep-edit input, .rep-edit input[name="precio_unit"] { width: auto; flex: 1 1 0; min-width: 48px; }
 }
+
+/* Piezas del catálogo como adicional */
+.catalogo-piezas { margin-top: 1rem; }
+.resultados-catalogo { max-height: 520px; overflow-y: auto; }
+.res-catalogo .pos-num { display: inline-block; min-width: 1.6em; padding: 0 .35em; border-radius: 6px; background: #e8f4ef; color: #037A58; font-weight: 700; font-size: .85em; text-align: center; }
+.res-accion-cat { flex-wrap: wrap; justify-content: flex-end; }
+.res-accion-cat select { max-width: 220px; }
+@media (max-width: 639px) { .res-accion-cat select { max-width: 100%; flex: 1 1 100%; } }

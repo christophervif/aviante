@@ -189,4 +189,113 @@ async function listaCompra(o, est, conPrecios) {
   return `Repuestos por comprar · orden ${o.numero}${o.motor ? ` · ${o.motor.marca} ${o.motor.modelo || ''}` : ''}:\n${lineas.join('\n')}`;
 }
 
-module.exports = { servicioDeCatalogo, agregarPiezas, estado, listaCompra, SERV };
+
+/* ---------- Agregar una pieza del catálogo propio a la orden (adicional, dentro de un servicio o suelta) ---------- */
+
+// Precio sugerido al público (con IGV) de cada pieza, según la regla de precios:
+// producto de Kuranko con precio → ese; si no, proveedor más barato × S/ por US$ × factor de importación × multiplicador
+// (RRP ÷ precio de socio del proveedor; Black Bearing ×2.6; sin dato ×1.83).
+async function preciosSugeridos(ids, porPieza) {
+  if (!ids.length) return {};
+  const [filas, tc, factorTxt] = await Promise.all([
+    db.many(`SELECT DISTINCT ON (repuesto_id) repuesto_id, proveedor, precio, precio_usd, precio_lista
+               FROM repuesto_precios WHERE repuesto_id = ANY($1) AND precio_usd IS NOT NULL
+              ORDER BY repuesto_id, precio_usd, id`, [ids]),
+    tcPenUsd(),
+    config.ajuste('factor_repuestos', '1.3'),
+  ]);
+  const factor = Number(factorTxt) || 1.3;
+  const res = {};
+  for (const id of ids) {
+    const prods = (porPieza && porPieza.get(id)) || [];
+    const conPrecio = prods.find((x) => Number(x.precio) > 0);
+    if (conPrecio) { res[id] = { precio: Number(conPrecio.precio), de: 'Kuranko' }; continue; }
+    const f = filas.find((x) => x.repuesto_id === id);
+    if (!f) continue;
+    let mult = 1.83;
+    if (/black\s*bearing/i.test(f.proveedor || '')) mult = 2.6;
+    else if (Number(f.precio_lista) > 0 && Number(f.precio) > 0) mult = Number(f.precio_lista) / Number(f.precio);
+    res[id] = { precio: Math.max(1, Math.round(Number(f.precio_usd) * tc * factor * mult)), de: f.proveedor };
+  }
+  return res;
+}
+
+// Busca piezas del catálogo para una orden. Sin texto: las piezas del despiece de su motor.
+// Las del despiece del motor salen primero y marcadas como compatibles.
+async function buscarCatalogo(o, q) {
+  const texto = String(q || '').trim();
+  const delMotor = new Map();
+  if (o.motor && o.motor.despiece_id) {
+    try {
+      const ctx = await R.contexto();
+      for (const f of R.efectivas(ctx, o.motor.despiece_id)) {
+        if (!f.quitada && f.repuesto_id && !delMotor.has(f.repuesto_id)) delMotor.set(f.repuesto_id, { posicion: f.posicion, cantidad: Number(f.cantidad) || 1 });
+      }
+    } catch (e) { /* sin despiece */ }
+  }
+  let filas;
+  if (!texto) {
+    if (!delMotor.size) return { piezas: [], conDespiece: false };
+    filas = await db.many('SELECT id, nombre, tipo, generico, medidas FROM repuestos WHERE id = ANY($1)', [[...delMotor.keys()]]);
+  } else {
+    const palabras = texto.split(/\s+/).filter(Boolean).slice(0, 6);
+    const params = [];
+    const conds = palabras.map((w) => {
+      params.push(`%${w}%`);
+      const n = params.length;
+      return `(r.nombre ILIKE $${n} OR r.generico ILIKE $${n} OR r.medidas ILIKE $${n} OR r.kuranko_sku ILIKE $${n}
+               OR EXISTS (SELECT 1 FROM repuesto_codigos c WHERE c.repuesto_id = r.id AND c.codigo ILIKE $${n})
+               OR EXISTS (SELECT 1 FROM repuesto_precios p WHERE p.repuesto_id = r.id AND p.codigo ILIKE $${n}))`;
+    });
+    filas = await db.many(`SELECT r.id, r.nombre, r.tipo, r.generico, r.medidas FROM repuestos r
+                            WHERE ${conds.join(' AND ')} ORDER BY r.nombre LIMIT 40`, params);
+  }
+  const ids = filas.map((f) => f.id);
+  const [codigos, prods] = await Promise.all([R.codigosDe(ids), productosDe(ids)]);
+  const precios = await preciosSugeridos(ids, prods.porPieza);
+  const piezas = filas.map((f) => {
+    const dm = delMotor.get(f.id);
+    const lista = prods.porPieza.get(f.id) || [];
+    return {
+      id: f.id,
+      nombre: f.nombre,
+      generico: f.generico,
+      medidas: f.medidas,
+      codigos: (codigos[f.id] || []).slice(0, 4).map((c) => `${c.codigo}`),
+      compatible: !!dm,
+      posicion: dm ? dm.posicion : null,
+      cantidad: dm ? dm.cantidad : 1,
+      stock: lista.length ? lista.reduce((t, x) => t + Math.max(Number(x.stock) || 0, 0), 0) : null,
+      enKuranko: lista.length > 0,
+      precio: precios[f.id] ? precios[f.id].precio : null,
+      precioDe: precios[f.id] ? precios[f.id].de : null,
+    };
+  });
+  // Compatibles primero, por número de posición del despiece; las «+» (sin número en el dibujo) al final
+  const rango = (x) => (/^\d+$/.test(x.posicion || '') ? Number(x.posicion) : x.posicion ? 9000 : 9999);
+  piezas.sort((a, b) => (b.compatible - a.compatible) || rango(a) - rango(b) || a.nombre.localeCompare(b.nombre, 'es'));
+  return { piezas, conDespiece: delMotor.size > 0, errorStock: prods.error };
+}
+
+// Agrega una pieza del catálogo a la orden como adicional (se cobra aparte), colgada del servicio elegido
+async function agregarDelCatalogo(o, { repuestoId, servicioId, cantidad, precio, usuarioId }) {
+  const pz = await db.one('SELECT id, nombre FROM repuestos WHERE id = $1', [repuestoId]);
+  if (!pz) return null;
+  const { porPieza } = await productosDe([pz.id]);
+  const prods = porPieza.get(pz.id) || [];
+  const prod = prods.find((p) => (p.stock || 0) >= cantidad) || prods[0] || null;
+  let precioUnit = precio;
+  if (precioUnit === null || precioUnit === undefined || Number.isNaN(precioUnit)) {
+    const sug = await preciosSugeridos([pz.id], porPieza);
+    precioUnit = sug[pz.id] ? sug[pz.id].precio : 0;
+  }
+  const codigos = await R.codigosDe([pz.id]);
+  const emc = (codigos[pz.id] || []).find((c) => c.fuente === FUENTE_SKU);
+  await db.query(`INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por, repuesto_id, incluido)
+                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE)`,
+  [o.id, servicioId || null, prod ? prod.sku : null, prod ? prod.nombre : pz.nombre + (emc ? ` (${emc.codigo})` : ''),
+    cantidad, precioUnit || 0, prod ? 'stock' : 'manual', usuarioId, pz.id]);
+  return { nombre: prod ? prod.nombre : pz.nombre, precio: precioUnit || 0 };
+}
+
+module.exports = { servicioDeCatalogo, agregarPiezas, estado, listaCompra, SERV, buscarCatalogo, agregarDelCatalogo };

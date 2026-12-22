@@ -447,6 +447,43 @@ router.post('/ordenes/:id/servicios/:sid/eliminar', async (req, res) => {
 
 /* ---------- Repuestos (desde el stock del sistema de ventas) ---------- */
 
+// Piezas del catálogo propio de repuestos para agregar a la orden (sin texto: las del despiece de su motor)
+router.get('/api/ordenes/:id/catalogo-piezas', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const o = Number.isInteger(id) ? await Ordenes.obtener(id) : null;
+  if (!o) return res.status(404).json({ error: 'No existe la orden.' });
+  try {
+    res.json(await PiezasOrden.buscarCatalogo(o, req.query.q));
+  } catch (e) {
+    console.error('Catálogo de piezas:', e.message);
+    res.status(500).json({ error: 'No se pudo buscar en el catálogo de repuestos.' });
+  }
+});
+
+// Agrega una pieza del catálogo como adicional, dentro del servicio elegido (o suelta)
+router.post('/ordenes/:id/repuestos/catalogo', async (req, res) => {
+  const o = await cargar(req, res);
+  if (!o) return;
+  const b = req.body;
+  const repuestoId = parseInt(b.repuesto_id, 10) || 0;
+  const sid = parseInt(b.orden_servicio_id, 10) || null;
+  const servicio = sid ? o.servicios.find((x) => x.id === sid) : null;
+  const cantidad = Math.max(num(b.cantidad, 1), 0.01);
+  const precio = num(b.precio_unit, null);
+  const r = await PiezasOrden.agregarDelCatalogo(o, {
+    repuestoId, servicioId: servicio ? servicio.id : null, cantidad, precio, usuarioId: req.session.user.id,
+  });
+  if (!r) {
+    req.flash('error', 'No se encontró esa pieza en el catálogo.');
+    return res.redirect(`/ordenes/${o.id}#repuestos`);
+  }
+  await Ordenes.tocar(o.id);
+  let msg = `Adicional agregado: ${r.nombre}${servicio ? ` (en ${servicio.descripcion})` : ''}, ${h.dinero(r.precio * cantidad)}.`;
+  if (o.aprobado_en) msg += ' El cliente ya había aprobado el presupuesto: pídele que apruebe este adicional.';
+  req.flash('ok', msg);
+  res.redirect(`/ordenes/${o.id}#repuestos`);
+});
+
 router.post('/ordenes/:id/repuestos', async (req, res) => {
   const o = await cargar(req, res);
   if (!o) return;

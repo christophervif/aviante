@@ -246,6 +246,18 @@
       <% } %>
       <script src="/static/repuestos.js?v=<%= v %>"></script>
 
+      <%
+        // Servicio por defecto para los adicionales: el último que no sea diagnóstico
+        const servAdic = o.servicios.filter((x) => !/diagn/i.test(x.descripcion || ''));
+        const servDef = servAdic.length ? servAdic[servAdic.length - 1].id : '';
+      %>
+      <div class="catalogo-piezas" data-orden="<%= o.id %>" data-servicios="<%= JSON.stringify(o.servicios.map((x) => ({ id: x.id, nombre: x.descripcion }))) %>" data-servicio-def="<%= servDef %>">
+        <label>Agregar del catálogo de repuestos <span class="muted small">(adicional<% if (o.motor && o.motor.despiece_id) { %> · primero los compatibles con <%= o.motor.modelo || o.motor.marca %><% } %>)</span>
+          <input type="search" class="buscar-catalogo" placeholder="<%= (o.motor && o.motor.despiece_id) ? 'Toca para ver las piezas de este motor, o busca por nombre, código o medida…' : 'Nombre, código (PLB20126, EM-0…) o medida…' %>" autocomplete="off">
+        </label>
+        <div class="resultados resultados-catalogo"></div>
+      </div>
+
       <%- include('../partials/stock-buscar', { accion: '/ordenes/' + o.id + '/repuestos', stockModo }) %>
 
       <details class="manual">

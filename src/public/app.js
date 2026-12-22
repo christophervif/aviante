@@ -137,6 +137,65 @@
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
   });
 
+  /* ---------- Piezas del catálogo propio como adicional de un servicio ---------- */
+  $$('.catalogo-piezas').forEach((caja) => {
+    const orden = caja.dataset.orden;
+    let servicios = [];
+    try { servicios = JSON.parse(caja.dataset.servicios || '[]'); } catch { servicios = []; }
+    const servDef = caja.dataset.servicioDef || '';
+    const input = $('.buscar-catalogo', caja);
+    const res = $('.resultados-catalogo', caja);
+    const opciones = servicios.map((x) => `<option value="${x.id}" ${String(x.id) === servDef ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')
+      + `<option value="" ${servDef ? '' : 'selected'}>Suelto (sin servicio)</option>`;
+
+    const pintar = (data, q) => {
+      const piezas = data.piezas || [];
+      if (!piezas.length) {
+        res.innerHTML = `<div class="res-vacio">${q ? `No hay piezas del catálogo que coincidan con “${esc(q)}”.` : 'Este motor aún no tiene despiece: busca la pieza por nombre o código.'}</div>`;
+        return;
+      }
+      res.innerHTML = (data.errorStock ? `<div class="res-vacio txt-rojo small">No se pudo leer el stock de Kuranko.</div>` : '') + piezas.map((p) => `
+        <form method="post" action="/ordenes/${orden}/repuestos/catalogo" class="res-item res-stock res-catalogo">
+          <input type="hidden" name="repuesto_id" value="${p.id}">
+          <div class="res-info">
+            <div class="res-nombre">${p.posicion ? `<span class="pos-num">${esc(p.posicion)}</span> ` : ''}${esc(p.nombre)}</div>
+            <div class="res-meta">
+              ${p.compatible ? '<span class="pill pill-verde">Compatible con este motor</span>' : ''}
+              ${p.codigos.length ? `<span class="mono">${esc(p.codigos.join(' · '))}</span>` : ''}
+              ${p.generico ? `<span class="mono">${esc(p.generico)}</span>` : ''}
+              ${p.medidas ? `<span>${esc(p.medidas)}</span>` : ''}
+              ${p.enKuranko ? `<span class="pill ${p.stock > 0 ? 'pill-verde' : 'pill-rojo'}">${p.stock > 0 ? 'Stock: ' + esc(p.stock) : 'Sin stock'}</span>` : '<span class="pill pill-ambar">No está en Kuranko</span>'}
+            </div>
+            ${p.precio !== null ? `<div class="muted small">Precio sugerido ${esc(dinero(p.precio))}${p.precioDe && p.precioDe !== 'Kuranko' ? ' (calculado con ' + esc(p.precioDe) + ')' : ''}</div>` : '<div class="muted small">Sin precio en el catálogo: escríbelo.</div>'}
+          </div>
+          <div class="res-accion res-accion-cat">
+            <select name="orden_servicio_id" aria-label="Agregar dentro de">${opciones}</select>
+            <input type="number" name="cantidad" value="${esc(p.cantidad || 1)}" min="0.01" step="any" aria-label="Cantidad">
+            <input type="number" name="precio_unit" value="${p.precio === null ? '' : esc(p.precio)}" min="0" step="any" aria-label="Precio" placeholder="Precio" ${p.precio === null ? 'required' : ''}>
+            <button class="btn btn-sm btn-accent" type="submit">Agregar</button>
+          </div>
+        </form>`).join('');
+    };
+
+    let ultimo = null;
+    const buscar = debounce(async () => {
+      const q = input.value.trim();
+      if (q === ultimo) return;
+      if (q.length === 1) return;
+      ultimo = q;
+      res.innerHTML = '<div class="res-vacio">Buscando…</div>';
+      try {
+        const data = await getJSON(`/api/ordenes/${orden}/catalogo-piezas?q=` + encodeURIComponent(q));
+        if (input.value.trim() === q) pintar(data, q);
+      } catch (e) {
+        res.innerHTML = `<div class="res-vacio txt-rojo">${esc(e.message)}</div>`;
+      }
+    }, 250);
+    input.addEventListener('input', buscar);
+    input.addEventListener('focus', () => { if (!res.innerHTML) buscar(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  });
+
   /* ---------- Subir fotos (se comprimen en el teléfono antes de enviarlas) ---------- */
   const MAX_LADO = 3200; // fotos en alta resolución (en el informe se ven nítidas con zoom)
 
