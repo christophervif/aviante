@@ -140,7 +140,7 @@
 
     <section class="card">
       <h2>Justificación del precio</h2>
-      <div class="fila-entre small"><span>Repuestos puestos en Perú (× <%= factor %>)</span><span><%= h.dinero(piezasCosto) %><%= sinCosto ? '*' : '' %></span></div>
+      <div class="fila-entre small"><span>Repuestos puestos en Lima (EMC × <%= factor %> · Black Bearing × <%= factorBB %>)</span><span><%= h.dinero(piezasCosto) %><%= sinCosto ? '*' : '' %></span></div>
       <div class="fila-entre small"><span><%= h.horas(horas) || '0 h' %> × <%= h.dinero(tarifa) %></span><span><%= h.dinero(horas * tarifa) %></span></div>
       <div class="fila-entre"><b>Precio justificado</b><b><%= h.dinero(justificado) %></b></div>
       <% if (s.precio !== null) { const dif = Number(s.precio) - justificado; %>

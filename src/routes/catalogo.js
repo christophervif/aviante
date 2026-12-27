@@ -96,20 +96,19 @@ router.get('/catalogo/:id', async (req, res) => {
       : [];
     // Justificación: repuestos del catálogo de piezas puestos en Perú + horas × tarifa
     const ids = items.map((i) => i.repuesto_id).filter(Boolean);
-    const [precios, tcRow, factorRow, codigos] = await Promise.all([
-      // Precio del proveedor del paquete (si tiene) o, si no, el más barato
-      ids.length ? db.many(`SELECT repuesto_id, COALESCE(min(precio_usd) FILTER (WHERE proveedor = $2), min(precio_usd))::float AS usd
-                              FROM repuesto_precios WHERE repuesto_id = ANY($1) GROUP BY 1`, [ids, s.proveedor || '']) : [],
-      db.one("SELECT valor FROM ajustes WHERE clave = 'tc_pen_usd'"),
-      db.one("SELECT valor FROM ajustes WHERE clave = 'factor_repuestos'"),
-      require('../repuestos').codigosDe(ids),
+    const R = require('../repuestos');
+    const [precios, codigos] = await Promise.all([
+      // Precio del proveedor del paquete (si tiene) o, si no, el preferido / más barato puesto en Lima
+      R.preciosMinDe(ids, { proveedor: s.proveedor || null }),
+      R.codigosDe(ids),
     ]);
-    const tc = Number(tcRow && tcRow.valor) || 3.38;
-    const factor = Number(factorRow && factorRow.valor) || 1.3;
-    const usdDe = new Map(precios.map((x) => [x.repuesto_id, x.usd]));
+    const par = await R.parametrosPrecio();
+    const factor = par.factor;
     for (const i of items) {
       if (!i.repuesto_id) continue;
-      i.costo = usdDe.has(i.repuesto_id) ? Math.round(usdDe.get(i.repuesto_id) * tc * factor * 100) / 100 : null;
+      const pr = precios[i.repuesto_id];
+      i.costo = pr && pr.publico ? Math.round(pr.publico.costo * 100) / 100 : null;
+      i.costoProveedor = pr ? pr.proveedor : null;
       i.codigo = ((codigos[i.repuesto_id] || [])[0] || {}).codigo;
     }
     const piezasRep = (await db.many(`SELECT r.id, r.nombre, r.generico, (SELECT string_agg(c.codigo, ' ') FROM repuesto_codigos c WHERE c.repuesto_id = r.id) AS codigos
@@ -121,7 +120,7 @@ router.get('/catalogo/:id', async (req, res) => {
       WHERE mo.activo AND ma.activo ORDER BY ma.orden, ma.nombre, mo.orden, mo.nombre`, [s.id]);
     const desglose = await Precio.desglose(s.id);
     const tarifaPaq = await Precio.tarifaPaquetes();
-    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo, factor, piezasRep, modelosWeb, desglose, tarifaPaq });
+    return res.render('catalogo/paquete', { s, items, trabajos, disponibles, modelos, kitTrabajos, tarifa, stockModo, factor, factorBB: par.factorBB, piezasRep, modelosWeb, desglose, tarifaPaq });
   }
   const paquetes = await db.many(`SELECT p.id, p.nombre FROM paquete_trabajos pt JOIN catalogo_servicios p ON p.id = pt.paquete_id
                                   WHERE pt.trabajo_id = $1 ORDER BY p.orden`, [s.id]);

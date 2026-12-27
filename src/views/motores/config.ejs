@@ -12,12 +12,13 @@
 
 <section class="card" id="tipos-cambio">
   <form method="post" action="/config/motores/tipos-cambio" class="form mm-tc">
-    <span class="small"><b>Tipos de cambio</b> <span class="muted">(para ver las referencias en soles)</span> · los precios se justifican en cada paquete del Catálogo: <b>piezas × <%= factor %> + horas × <%= h.dinero(tarifa) %></b></span>
+    <span class="small"><b>Tipos de cambio</b> <span class="muted">(para ver las referencias en soles)</span> · los precios se justifican en cada paquete del Catálogo: <b>piezas puestas en Lima + horas × <%= h.dinero(tarifa) %></b></span>
     <label class="small">S/ por US$<input name="tc_pen_usd" type="number" step="any" min="0" value="<%= tc.tc_pen_usd %>"></label>
     <label class="small">CLP por US$<input name="tc_clp_usd" type="number" step="any" min="0" value="<%= tc.tc_clp_usd %>"></label>
     <label class="small">US$ por £<input name="tc_usd_gbp" type="number" step="any" min="0" value="<%= tc.tc_usd_gbp %>"></label>
     <label class="small">US$ por €<input name="tc_usd_eur" type="number" step="any" min="0" value="<%= tc.tc_usd_eur %>"></label>
-    <label class="small">Repuestos puestos en Perú ×<input name="factor_repuestos" type="number" step="any" min="1" value="<%= factor %>"></label>
+    <label class="small">Puesto en Lima · eBike Motor Centre y otros ×<input name="factor_repuestos" type="number" step="any" min="1" value="<%= factor %>"></label>
+    <label class="small">Puesto en Lima · Black Bearing ×<input name="factor_black_bearing" type="number" step="any" min="1" value="<%= factorBB %>"></label>
     <span class="small muted">Tarifa por hora: <b><%= h.dinero(tarifa) %></b> (<a href="/config">cambiar</a>)</span>
     <button class="btn btn-sm" type="submit">Guardar</button>
   </form>

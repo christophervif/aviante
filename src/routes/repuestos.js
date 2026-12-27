@@ -543,6 +543,12 @@ router.get('/repuestos/:id', async (req, res) => {
                  FROM repuesto_precios WHERE precio_usd IS NOT NULL AND precio > 0 AND moneda <> 'USD') x
              WHERE n <= 30 GROUP BY moneda`),
   ]) : [[], [], []];
+  // Precio de venta al público de cada proveedor (regla de precios) y producto de Kuranko con su precio
+  const parPrecio = esAdmin ? await R.parametrosPrecio() : null;
+  // Primero el proveedor preferido de la pieza (si tiene precio), luego el más barato puesto en Lima
+  if (esAdmin) R.ordenarPrecios(precios, parPrecio, r.proveedor_preferido);
+  let kuranko = [];
+  try { kuranko = (await require('../piezas-orden').productosDe([r.id])).porPieza.get(r.id) || []; } catch (e) { kuranko = []; }
   const donde = R.dondeVa(ctx, r.id);
   // Otras piezas con la misma medida: ayuda a no confundirlas
   const mismas = r.medidas ? await db.many(`
@@ -554,7 +560,7 @@ router.get('/repuestos/:id', async (req, res) => {
   const modeloVolver = idDe(req.query.modelo);
   const primerModelo = donde.flatMap((x) => x.modelos)[0];
   res.render('repuestos/ficha', {
-    r, codigos, equivalencias, donde, mismas, R, precios, proveedores,
+    r, codigos, equivalencias, donde, mismas, R, precios, proveedores, parPrecio, kuranko,
     cambios: Object.fromEntries(cambios.map((c) => [c.moneda, Number(c.tc)])),
     volver: modeloVolver || (primerModelo && primerModelo.id) || null,
     despieces: [...ctx.despieces.values()],
@@ -611,6 +617,16 @@ router.post('/repuestos/:id/en-despiece', requireAdmin, async (req, res) => {
 });
 
 /* ---------- Proveedores y precios (solo admin) ---------- */
+
+// Proveedor preferido de la pieza (ej. ruedas libres Brose de EMC por calidad): manda en el precio aunque otro sea más barato
+router.post('/repuestos/:id/proveedor-preferido', requireAdmin, async (req, res) => {
+  const id = idDe(req.params.id) || 0;
+  const prov = String(req.body.proveedor || '').trim() || null;
+  await db.query('UPDATE repuestos SET proveedor_preferido = $2 WHERE id = $1', [id, prov]);
+  req.flash('ok', prov ? `Ahora el precio de esta pieza sale de ${prov}.` : 'Sin proveedor preferido: manda el más barato puesto en Lima.');
+  res.redirect(`/repuestos/${id}#precios`);
+});
+
 
 const precioDe = (v) => {
   const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.'));

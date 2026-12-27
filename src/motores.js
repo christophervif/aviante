@@ -109,23 +109,25 @@ async function tiposCambio() {
 // Costo de las piezas de cada servicio de cada despiece, puesto en Perú (proveedor más barato × S/ por US$ × factor).
 // Clave "despiece:tipo" → la primera versión de ese tipo (Overhaul antes que Overhaul v2).
 async function costosServicios() {
-  const [tc, factorTxt] = await Promise.all([tiposCambio(), db.one("SELECT valor FROM ajustes WHERE clave = 'factor_repuestos'")]);
-  const factor = Number(factorTxt && factorTxt.valor) || 1.3;
+  const [tc, par] = await Promise.all([tiposCambio(), require('./repuestos').parametrosPrecio()]);
+  const factor = par.factor;
+  // Costo en US$ ya puesto en Lima: el proveedor más barato después de su factor (EMC o Black Bearing)
   const filas = await db.many(`
     SELECT s.despiece_id, s.tipo, s.nombre, s.orden, s.id,
            sum(COALESCE(sp.cantidad, (SELECT max(p.cantidad) FROM despiece_piezas p WHERE p.despiece_id = s.despiece_id AND p.repuesto_id = sp.repuesto_id), 1)
-               * COALESCE((SELECT min(rp.precio_usd) FROM repuesto_precios rp WHERE rp.repuesto_id = sp.repuesto_id), 0))::float AS usd,
+               * COALESCE((SELECT min(rp.precio_usd * CASE WHEN rp.proveedor ~* 'black\\s*bearing' THEN $2::float ELSE $1::float END)
+                             FROM repuesto_precios rp WHERE rp.repuesto_id = sp.repuesto_id), 0))::float AS usd,
            count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM repuesto_precios rp WHERE rp.repuesto_id = sp.repuesto_id))::int AS sin_precio,
            count(*)::int AS n
       FROM despiece_servicios s JOIN despiece_servicio_piezas sp ON sp.servicio_id = s.id
      GROUP BY s.despiece_id, s.tipo, s.nombre, s.orden, s.id
-     ORDER BY s.despiece_id, s.orden, s.id`);
+     ORDER BY s.despiece_id, s.orden, s.id`, [par.factor, par.factorBB]);
   const mapa = new Map();
   for (const f of filas) {
     const k = `${f.despiece_id}:${f.tipo}`;
-    if (!mapa.has(k)) mapa.set(k, { servicio: f.nombre, n: f.n, sinPrecio: f.sin_precio, piezas: Math.round(f.usd * tc.tc_pen_usd * factor) });
+    if (!mapa.has(k)) mapa.set(k, { servicio: f.nombre, n: f.n, sinPrecio: f.sin_precio, piezas: Math.round(f.usd * tc.tc_pen_usd) });
   }
-  return { mapa, factor, tc };
+  return { mapa, factor, factorBB: par.factorBB, tc };
 }
 
 // Horas que justifican un precio: (precio − piezas puestas en Perú) ÷ tarifa, a cuartos de hora

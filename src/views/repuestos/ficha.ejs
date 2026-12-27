@@ -85,23 +85,56 @@
       <section class="card" id="precios">
         <div class="card-h"><h2>Proveedores y precios</h2><span class="muted small">Solo lo ven los administradores</span></div>
         <% if (!precios.length) { %><p class="muted small">Todavía no hay precios. Agrega cada proveedor con su precio original y su equivalente en dólares.</p><% } else { %>
+          <%
+            const mejor = precios.find((p) => p.publico);
+            const kPrecio = (kuranko || []).find((k) => Number(k.precio) > 0);
+          %>
+          <div class="rp-publico">
+            <div>
+              <div class="muted small">Precio de venta al público (con IGV)</div>
+              <div class="rp-publico-valor"><%= kPrecio ? h.dinero(kPrecio.precio) : (mejor ? h.dinero(mejor.publico.venta) : '—') %></div>
+            </div>
+            <div class="small muted">
+              <% if (kPrecio) { %>
+                Precio de Kuranko (<span class="mono"><%= kPrecio.sku %></span>). Según la regla saldría <%= mejor ? h.dinero(mejor.publico.venta) : '—' %>.
+              <% } else if (mejor) { %>
+                Con <b><%= mejor.proveedor %></b><%= r.proveedor_preferido && (mejor.proveedor || '').toLowerCase() === r.proveedor_preferido.toLowerCase() ? ' (preferido)' : ' (el más barato puesto en Lima)' %>: costo <%= h.dinero(mejor.publico.costo) %> (US$ × <%= parPrecio.tc %> × factor <%= mejor.publico.factor %>) · <%= mejor.publico.regla %>.
+              <% } else { %>
+                Falta el precio en US$ para calcularlo.
+              <% } %>
+              <br>El tipo de cambio y el factor de importación se cambian en Marcas y modelos.
+            </div>
+          </div>
           <div class="tabla-wrap">
             <table class="tabla rp-precios">
-              <thead><tr><th>Proveedor</th><th>Precio original</th><th>US$</th><th>PVP proveedor</th><th>Fecha</th><th><span class="sr">Acciones</span></th></tr></thead>
+              <thead><tr><th>Proveedor</th><th>Precio original</th><th>US$</th><th>PVP proveedor</th><th>Costo en Lima</th><th>Venta al público</th><th><span class="sr">Acciones</span></th></tr></thead>
               <tbody>
                 <% precios.forEach((p, i) => { %>
-                  <tr class="<%= i === 0 && precios.length > 1 && p.precio_usd !== null ? 'rp-precio-mejor' : '' %>">
+                  <%
+                    const esPref = r.proveedor_preferido && (p.proveedor || '').toLowerCase() === r.proveedor_preferido.toLowerCase();
+                    const masBarato = p.publico && precios.filter((x) => x.publico).every((x) => x.publico.costo >= p.publico.costo);
+                  %>
+                  <tr class="<%= i === 0 && precios.length > 1 && p.publico ? 'rp-precio-mejor' : '' %>">
                     <td data-label="Proveedor">
-                      <b><%= p.proveedor %></b><% if (i === 0 && precios.length > 1 && p.precio_usd !== null) { %> <span class="pill pill-verde">Más barato</span><% } %>
-                      <% if (p.codigo) { %><div class="mono small"><%= p.codigo %></div><% } %>
+                      <b><%= p.proveedor %></b>
+                      <% if (esPref) { %> <span class="pill pill-azul">Preferido</span><% } %>
+                      <% if (masBarato && precios.length > 1) { %> <span class="pill pill-verde">Más barato en Lima</span><% } %>
+                      <% if (p.codigo) { %><div class="mono small"><%= p.codigo %><%= p.fecha ? ' · ' + h.dia(p.fecha) : '' %></div><% } else if (p.fecha) { %><div class="muted small"><%= h.dia(p.fecha) %></div><% } %>
                       <% if (p.descripcion) { %><div class="muted small"><%= p.descripcion %></div><% } %>
                       <% if (p.nota) { %><div class="small"><%= p.nota %></div><% } %>
                     </td>
                     <td data-label="Precio original" class="mono"><%= R.fmtPrecio(p.precio, p.moneda) %> <span class="muted small"><%= p.moneda %></span></td>
                     <td data-label="US$" class="mono"><b><%= R.fmtPrecio(p.precio_usd, 'USD') %></b></td>
                     <td data-label="PVP proveedor" class="mono"><%= p.precio_lista !== null ? R.fmtPrecio(p.precio_lista, p.moneda) : '—' %></td>
-                    <td data-label="Fecha" class="small"><%= p.fecha ? h.dia(p.fecha) : '—' %></td>
+                    <td data-label="Costo en Lima" class="mono"><%= p.publico ? h.dinero(p.publico.costo) : '—' %><% if (p.publico) { %><div class="muted small">×<%= p.publico.factor %></div><% } %></td>
+                    <td data-label="Venta al público" class="mono"><b><%= p.publico ? h.dinero(p.publico.venta) : '—' %></b><% if (p.publico) { %><div class="muted small">×<%= p.publico.mult.toFixed(2) %></div><% } %></td>
                     <td class="rp-precio-acc">
+                      <% if (precios.length > 1 && p.publico) { %>
+                        <form method="post" action="/repuestos/<%= r.id %>/proveedor-preferido" class="mb-sm">
+                          <input type="hidden" name="proveedor" value="<%= esPref ? '' : p.proveedor %>">
+                          <button class="btn btn-sm <%= esPref ? 'btn-ghost' : '' %>" type="submit"><%= esPref ? 'Quitar' : 'Usar este' %></button>
+                        </form>
+                      <% } %>
                       <details class="manual"><summary>Editar</summary><% formPrecio(p) %>
                         <form method="post" action="/repuestos/<%= r.id %>/precios/<%= p.id %>/eliminar" class="mt-sm"><button class="btn btn-sm btn-ghost txt-rojo" type="submit">Quitar este precio</button></form>
                       </details>

@@ -933,3 +933,10 @@ select, input, textarea { max-width: 100%; }
 .res-accion-cat { flex-wrap: wrap; justify-content: flex-end; }
 .res-accion-cat select { max-width: 220px; }
 @media (max-width: 639px) { .res-accion-cat select { max-width: 100%; flex: 1 1 100%; } }
+
+/* Ficha de repuesto: precio de venta al público */
+.rp-publico { display: flex; gap: 1rem 1.5rem; align-items: center; flex-wrap: wrap; padding: .8rem 1rem; margin-bottom: .9rem; border-radius: 10px; background: #f3faf7; border: 1px solid #cfe9df; }
+.rp-publico-valor { font-size: 1.6rem; font-weight: 800; color: #037A58; line-height: 1.1; }
+.rp-publico .small { flex: 1 1 260px; }
+.mb-sm { margin-bottom: .35rem; }
+.rp-precio-acc .btn { white-space: nowrap; }

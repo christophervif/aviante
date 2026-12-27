@@ -60,11 +60,10 @@ async function productosDe(repuestoIds) {
 async function agregarPiezas(orden, lineaId, items, { incluido, usuarioId, proveedor }) {
   const ids = [...new Set(items.map((x) => x.repuesto_id).filter(Boolean))];
   if (!ids.length) return 0;
-  const [piezas, precios, codigos, tc] = await Promise.all([
+  const [piezas, precios, codigos] = await Promise.all([
     db.many('SELECT id, nombre FROM repuestos WHERE id = ANY($1)', [ids]),
-    R.preciosMinDe(ids),
+    R.preciosMinDe(ids, { proveedor }),
     R.codigosDe(ids),
-    tcPenUsd(),
   ]);
   const { porPieza } = await productosDe(ids);
   let n = 0;
@@ -83,7 +82,7 @@ async function agregarPiezas(orden, lineaId, items, { incluido, usuarioId, prove
     let precio = 0;
     if (!incluido) {
       if (prod && prod.precio) precio = Number(prod.precio);
-      else if (precios[id]) precio = Math.round(Number(precios[id].precio_usd) * tc * 100) / 100;
+      else if (precios[id] && precios[id].publico) precio = precios[id].publico.venta; // precio al público según la regla
     }
     await db.query(`INSERT INTO orden_repuestos (orden_id, orden_servicio_id, sku, nombre, cantidad, precio_unit, origen, creado_por, repuesto_id, incluido)
                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
@@ -197,25 +196,14 @@ async function listaCompra(o, est, conPrecios) {
 // (RRP ÷ precio de socio del proveedor; Black Bearing ×2.6; sin dato ×1.83).
 async function preciosSugeridos(ids, porPieza) {
   if (!ids.length) return {};
-  const [filas, tc, factorTxt] = await Promise.all([
-    db.many(`SELECT DISTINCT ON (repuesto_id) repuesto_id, proveedor, precio, precio_usd, precio_lista
-               FROM repuesto_precios WHERE repuesto_id = ANY($1) AND precio_usd IS NOT NULL
-              ORDER BY repuesto_id, precio_usd, id`, [ids]),
-    tcPenUsd(),
-    config.ajuste('factor_repuestos', '1.3'),
-  ]);
-  const factor = Number(factorTxt) || 1.3;
+  const min = await R.preciosMinDe(ids);
   const res = {};
   for (const id of ids) {
     const prods = (porPieza && porPieza.get(id)) || [];
     const conPrecio = prods.find((x) => Number(x.precio) > 0);
     if (conPrecio) { res[id] = { precio: Number(conPrecio.precio), de: 'Kuranko' }; continue; }
-    const f = filas.find((x) => x.repuesto_id === id);
-    if (!f) continue;
-    let mult = 1.83;
-    if (/black\s*bearing/i.test(f.proveedor || '')) mult = 2.6;
-    else if (Number(f.precio_lista) > 0 && Number(f.precio) > 0) mult = Number(f.precio_lista) / Number(f.precio);
-    res[id] = { precio: Math.max(1, Math.round(Number(f.precio_usd) * tc * factor * mult)), de: f.proveedor };
+    const f = min[id];
+    if (f && f.publico) res[id] = { precio: f.publico.venta, de: f.proveedor };
   }
   return res;
 }
@@ -298,4 +286,4 @@ async function agregarDelCatalogo(o, { repuestoId, servicioId, cantidad, precio,
   return { nombre: prod ? prod.nombre : pz.nombre, precio: precioUnit || 0 };
 }
 
-module.exports = { servicioDeCatalogo, agregarPiezas, estado, listaCompra, SERV, buscarCatalogo, agregarDelCatalogo };
+module.exports = { servicioDeCatalogo, agregarPiezas, estado, listaCompra, SERV, buscarCatalogo, agregarDelCatalogo, productosDe };

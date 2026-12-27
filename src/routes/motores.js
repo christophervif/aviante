@@ -236,7 +236,7 @@ router.get('/config/motores', requireAdmin, async (req, res) => {
   const uso = Object.fromEntries(usados.map((u) => [u.modelo_id, u.n]));
   res.render('motores/config', {
     marcas, paquetes, uso, despieces, refs, tc, enSoles: (p, mon) => M.enSoles(p, mon, tc),
-    costos: costos.mapa, factor: costos.factor, tarifa, horasQueJustifican: M.horasQueJustifican,
+    costos: costos.mapa, factor: costos.factor, factorBB: costos.factorBB, tarifa, horasQueJustifican: M.horasQueJustifican,
   });
 });
 
@@ -282,7 +282,7 @@ const precioDe = (v) => {
 
 // Tipos de cambio para ver las referencias en soles
 router.post('/config/motores/tipos-cambio', requireAdmin, async (req, res) => {
-  for (const k of ['tc_pen_usd', 'tc_clp_usd', 'tc_usd_gbp', 'tc_usd_eur', 'factor_repuestos']) {
+  for (const k of ['tc_pen_usd', 'tc_clp_usd', 'tc_usd_gbp', 'tc_usd_eur', 'factor_repuestos', 'factor_black_bearing']) {
     const n = precioDe(req.body[k]);
     if (n) await db.query('INSERT INTO ajustes (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor', [k, String(n)]);
   }

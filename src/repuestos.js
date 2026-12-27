@@ -1,5 +1,6 @@
 // Catálogo de identificación de repuestos: etiquetas y consultas compartidas
 const db = require('./db');
+const config = require('./config');
 
 const ESTADOS = [
   { key: 'coinciden', label: 'Fuentes coinciden', pill: 'pill-azul', desc: 'Dos o más proveedores dan la misma medida.' },
@@ -54,14 +55,81 @@ const fmtPrecio = (n, moneda = 'USD') => {
   }
 };
 // Precio más bajo en USD por pieza (para mostrarlo junto a la pieza)
-async function preciosMinDe(ids) {
+/* ---------- Precio de venta al público (regla de precios de Aviante) ----------
+   costo puesto en Lima (con IGV) = precio en US$ × S/ por US$ × factor de importación DEL PROVEEDOR
+     · eBike Motor Centre y demás: factor_repuestos (1.51 medido con el pedido SI-23559 por FedEx)
+     · Black Bearing: factor_black_bearing (consolidado en Madrid, entra sin impuestos: 1.31 = guía 1.08 × costo cambiario ~1.028
+       × IGV 1.18, porque al venderlo se paga el IGV completo sin crédito de importación; así se compara con EMC)
+   venta al público (con IGV)     = costo × multiplicador del proveedor:
+     · PVP del proveedor ÷ su precio de socio, si hay PVP (EMC)
+     · ×2.6 para Black Bearing
+     · ×1.83 si no hay dato (mediana de EMC)
+   El proveedor que manda es el preferido de la pieza (si tiene precio) o el más barato PUESTO EN LIMA. */
+const MULT_DEFECTO = 1.83;
+const MULT_BLACK_BEARING = 2.6;
+const esBlackBearing = (prov) => /black\s*bearing/i.test(prov || '');
+
+async function parametrosPrecio() {
+  const [tc, factor, factorBB] = await Promise.all([
+    config.ajuste('tc_pen_usd', '3.38'), config.ajuste('factor_repuestos', '1.51'), config.ajuste('factor_black_bearing', '1.31'),
+  ]);
+  return { tc: Number(tc) || 3.38, factor: Number(factor) || 1.51, factorBB: Number(factorBB) || 1.31 };
+}
+
+const factorDe = (prov, par) => (esBlackBearing(prov) ? par.factorBB : par.factor);
+
+function multiplicadorDe(f) {
+  if (esBlackBearing(f.proveedor)) return { mult: MULT_BLACK_BEARING, regla: 'Black Bearing ×2.6' };
+  if (Number(f.precio_lista) > 0 && Number(f.precio) > 0) {
+    const m = Number(f.precio_lista) / Number(f.precio);
+    return { mult: m, regla: `PVP ÷ precio de socio = ×${m.toFixed(2)}` };
+  }
+  return { mult: MULT_DEFECTO, regla: 'sin PVP: ×1.83' };
+}
+
+// { costo, venta, mult, regla, factor } en soles, o null si el precio no tiene su equivalente en US$
+function precioPublico(f, par) {
+  if (!f || f.precio_usd === null || f.precio_usd === undefined || Number.isNaN(Number(f.precio_usd))) return null;
+  const factor = factorDe(f.proveedor, par);
+  const costo = Number(f.precio_usd) * par.tc * factor;
+  const { mult, regla } = multiplicadorDe(f);
+  return { costo, venta: Math.max(1, Math.round(costo * mult)), mult, regla, factor };
+}
+
+// Ordena los precios de una pieza: el preferido primero (si hay), luego por costo puesto en Lima
+function ordenarPrecios(filas, par, preferido) {
+  for (const f of filas) f.publico = precioPublico(f, par);
+  const costo = (f) => (f.publico ? f.publico.costo : Infinity);
+  const pref = preferido ? String(preferido).toLowerCase() : null;
+  return filas.sort((a, b) => {
+    if (pref) {
+      const pa = (a.proveedor || '').toLowerCase() === pref && a.publico ? 0 : 1;
+      const pb = (b.proveedor || '').toLowerCase() === pref && b.publico ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+    }
+    return costo(a) - costo(b) || (a.id || 0) - (b.id || 0);
+  });
+}
+
+// Proveedor que manda de cada pieza (preferido o más barato puesto en Lima), con su precio de venta al público.
+// opciones.proveedor: proveedor del paquete (EMC o Black Bearing), si se quiere ese primero.
+async function preciosMinDe(ids, opciones = {}) {
   if (!ids.length) return {};
-  const filas = await db.many(`
-    SELECT DISTINCT ON (repuesto_id) repuesto_id, proveedor, precio_usd,
-           count(*) OVER (PARTITION BY repuesto_id)::int AS n
-      FROM repuesto_precios WHERE repuesto_id = ANY($1) AND precio_usd IS NOT NULL
-     ORDER BY repuesto_id, precio_usd, id`, [ids]);
-  return Object.fromEntries(filas.map((f) => [f.repuesto_id, f]));
+  const [filas, prefs, par] = await Promise.all([
+    db.many(`SELECT id, repuesto_id, proveedor, precio, precio_usd, precio_lista
+               FROM repuesto_precios WHERE repuesto_id = ANY($1) AND precio_usd IS NOT NULL`, [ids]),
+    db.many('SELECT id, proveedor_preferido FROM repuestos WHERE id = ANY($1)', [ids]),
+    parametrosPrecio(),
+  ]);
+  const prefDe = new Map(prefs.map((x) => [x.id, x.proveedor_preferido]));
+  const res = {};
+  for (const id of ids) {
+    const propias = filas.filter((f) => f.repuesto_id === id);
+    if (!propias.length) continue;
+    const orden = ordenarPrecios(propias, par, opciones.proveedor || prefDe.get(id));
+    res[id] = { ...orden[0], n: propias.length, preferido: prefDe.get(id) || null };
+  }
+  return res;
 }
 
 const buscar = (lista, k) => lista.find((x) => x.key === k) || null;
@@ -287,7 +355,7 @@ const VARIACION = {
 };
 
 module.exports = {
-  ESTADOS, VERIFICADO, TIPOS, NIVELES, FUENTES, MONEDAS, fmtPrecio, preciosMinDe,
+  ESTADOS, VERIFICADO, TIPOS, NIVELES, FUENTES, MONEDAS, fmtPrecio, preciosMinDe, precioPublico, parametrosPrecio, ordenarPrecios, factorDe, esBlackBearing,
   estadoDe, tipoLabel, nivel, seguro, normalizar, SQL_NORMALIZAR, VARIACION,
   TIPOS_SERVICIO, tipoServicioDe, serviciosDe,
   contexto, efectivas, visibles, modelosConDespiece, dondeVa, todosLosModelos, codigosDe,
